@@ -7,7 +7,7 @@
 #include <chrono>
 #include <cstring>
 
-constexpr auto MIN_CONNECTION_LIFETIME = std::chrono::seconds(5);
+constexpr auto MIN_CONNECTION_LIFETIME = std::chrono::seconds(5), MAX_CONNECTION_LIFETIME = std::chrono::seconds(300);
 
 Server::Connection::Connection(int fd, sockaddr_in6 socket_address) : fd(fd), socket_address(socket_address)
 {
@@ -38,9 +38,14 @@ Server::Connection::Connection(int fd, sockaddr_in6 socket_address) : fd(fd), so
         std::cout << __LINE__ << " setsockopt failed\n";
     }
 
-    // TODO update expires every time something happens
-    expires = std::chrono::steady_clock::now() + MIN_CONNECTION_LIFETIME;
+    expires.store(std::chrono::steady_clock::now() + MIN_CONNECTION_LIFETIME);
+
     request.client_addr = socket_address;
+}
+
+void Server::Connection::set_expires(std::chrono::steady_clock::time_point time)
+{
+    expires.store(time);
 }
 
 Server::Connection::Connection(Connection &&other)
@@ -49,6 +54,7 @@ Server::Connection::Connection(Connection &&other)
     message_buffer = std::move(other.message_buffer);
     request = std::move(other.request);
     *const_cast<sockaddr_in6 *>(&socket_address) = other.socket_address;
+    expires.store(other.expires.load());
 
     other.fd = 0;
 }
@@ -89,14 +95,11 @@ void Server::Connection::append_to_message(const char *b, size_t n)
     message_buffer.append(b, n);
 
     request.parse_request(message_buffer);
+
+    expires.store(std::chrono::steady_clock::now() + MAX_CONNECTION_LIFETIME);
 }
 
-void Server::Connection::lock()
+bool Server::Connection::is_expired()
 {
-    mutex.lock();
-}
-
-void Server::Connection::unlock()
-{
-    mutex.unlock();
+    return std::chrono::steady_clock::now() >= expires.load();
 }

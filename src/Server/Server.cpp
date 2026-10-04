@@ -61,12 +61,42 @@ void Server::listen()
     HANDLE_INT_RESULT(epoll_ctl(epoll_fd, EPOLL_CTL_ADD, listener_socket, &event_config));
 }
 
+void Server::prune_expired_connections()
+{
+    if (expired_connection_count.load())
+    {
+        connections.write([&](decltype(connections)::type &connections) {
+            std::vector<int> fds;
+
+            for (auto &c : connections)
+            {
+                std::lock_guard<std::mutex> lock(c.second.mutex);
+
+                if (c.second.is_expired()) // TODO need a way to tell if the Connection has any pending outgoing
+                                           // messages before closing
+                {
+                    fds.push_back(c.second.get_fd());
+                }
+            }
+
+            expired_connection_count.fetch_sub(fds.size());
+
+            for (int fd : fds)
+            {
+                connections.erase(fd);
+            }
+        });
+    }
+}
+
 void Server::serve()
 {
     epoll_event incoming{};
 
     while (1)
     {
+        prune_expired_connections();
+
         try
         {
             // wait on exactly 1 event
@@ -134,9 +164,9 @@ void Server::serve()
                     size_t n = std::strlen(message);
 
                     auto res = std::to_chars(message + n, message + n + 10, incoming.data.fd);
-                    if (res.ptr)
+                    if (res.ec != std::errc{})
                     {
-                        throw Exception(res.ptr);
+                        throw Exception("unknown connection file descriptor");
                     }
                     else
                     {
@@ -145,8 +175,12 @@ void Server::serve()
                     }
                 }
 
-                c->second.lock();
-                Defer _d1([&]() { c->second.unlock(); });
+                if (c->second.is_expired())
+                {
+                    continue;
+                }
+
+                std::lock_guard<std::mutex> lock(c->second.mutex);
 
                 char b[4096] = {};
 
@@ -155,13 +189,12 @@ void Server::serve()
 
                 if (!n)
                 {
-                    // connection was shutdown/closed
+                    // connection was shutdown OR closed
                     HANDLE_INT_RESULT(epoll_ctl(epoll_fd, EPOLL_CTL_DEL, incoming.data.fd, nullptr));
 
-                    // TODO should not assume client closed connection -- set Connection::expires to now, then move this
-                    // connection removal to expired connection cleanup
-                    connections.write(
-                        [&](decltype(connections)::type &connections) { connections.erase(incoming.data.fd); });
+                    c->second.set_expires();
+
+                    expired_connection_count.fetch_add(1);
 
                     continue;
                 }

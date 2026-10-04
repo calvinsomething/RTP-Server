@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <netinet/in.h>
 
 #include "../util/RNG.h"
@@ -13,6 +14,7 @@ class Track
   public:
     Track(sockaddr_in6 client_addr, std::string_view basename, std::string_view control_id,
           std::string_view transport_header_value);
+    Track(Track &&other);
 
     RTPTransport transport;
 
@@ -33,5 +35,6 @@ class Track
 
     Stream stream;
 
-    float play_time = 0, play_range_end = 0;
+    std::atomic<bool> interrupt;
+    std::atomic<float> play_time, play_range_end;
 };

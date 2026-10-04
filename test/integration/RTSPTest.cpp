@@ -87,3 +87,44 @@ int RTSPTest::receive(char *buffer, size_t buffer_size)
 
     return recv(fd, buffer, buffer_size, 0);
 }
+
+std::string RTSPTest::get_session_id(const std::string &response)
+{
+    const char *prefix = "Session: ";
+
+    size_t session_index = response.find(prefix);
+
+    if (session_index == std::string::npos)
+    {
+        EXPECT_NE(session_index, std::string::npos);
+        return "";
+    }
+
+    session_index += sizeof("Session: ") - 1;
+
+    size_t session_end = response.find('\n', session_index);
+
+    if (session_end == std::string::npos)
+    {
+        EXPECT_NE(session_end, std::string::npos);
+        return "";
+    }
+
+    size_t session_id_len = session_end - session_index;
+
+    return response.substr(session_index, session_id_len);
+}
+
+std::string RTSPTest::build_control_message(const std::string &response, const char *message_fmt,
+                                            size_t message_fmt_size)
+{
+    std::string session_id = get_session_id(response);
+
+    size_t message_size = message_fmt_size - sizeof("%s") + session_id.size(); // size of test message fmt + session ID
+
+    std::string message(message_size, 0);
+
+    std::sprintf(message.data(), message_fmt, session_id.c_str());
+
+    return message;
+}

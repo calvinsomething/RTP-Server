@@ -21,6 +21,9 @@ class RTSPTest : public testing::Test
 
     int receive(char *buffer, size_t buffer_size);
 
+    std::string get_session_id(const std::string &response);
+    std::string build_control_message(const std::string &response, const char *message_fmt, size_t message_fmt_size);
+
   private:
     int fd = 0, child_pid = 0;
 

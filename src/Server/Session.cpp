@@ -38,11 +38,6 @@ std::shared_ptr<Session> Session::get(const std::string &id)
 std::shared_ptr<Session> Session::get()
 {
     Group *dest = 0;
-    std::string id;
-
-    decltype(sessions)::type::iterator s;
-
-    std::shared_ptr<Session> session = 0;
 
     groups.use([&](decltype(groups)::type &groups) {
         for (auto &g : groups)
@@ -53,6 +48,11 @@ std::shared_ptr<Session> Session::get()
             }
         }
     });
+
+    decltype(sessions)::type::iterator s;
+
+    std::string id;
+    std::shared_ptr<Session> session;
 
     sessions.use([&](decltype(sessions)::type &sessions) {
         do

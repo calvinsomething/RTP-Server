@@ -42,6 +42,17 @@ Track::Track(sockaddr_in6 client_addr, std::string_view basename, std::string_vi
     ssrc = rng.get();
 }
 
+Track::Track(Track &&other) : transport(std::move(other.transport)), stream(std::move(other.stream))
+{
+    is_video = 0;
+    sequence_number = 0;
+    ssrc = 0;
+
+    interrupt.store(other.interrupt.load());
+    play_time.store(other.play_time.load());
+    play_range_end.store(other.play_range_end.load());
+}
+
 std::string_view Track::get_id_from_uri(std::string_view uri)
 {
     std::string_view key_str("a=control:");
@@ -57,15 +68,15 @@ std::string_view Track::get_id_from_uri(std::string_view uri)
 
 bool Track::send_frames()
 {
-    float cutoff = play_time + frame_buffer_size_seconds;
+    float cutoff = play_time.load() + frame_buffer_size_seconds;
     if (play_range_end)
     {
-        cutoff = play_range_end < cutoff ? play_range_end : cutoff;
+        cutoff = play_range_end.load() < cutoff ? play_range_end.load() : cutoff;
     }
 
-    bool did_send = false;
+    bool did_send = false, did_interrupt = false;
 
-    while (play_time < cutoff)
+    while (!(did_interrupt = interrupt.load()) && play_time < cutoff)
     {
         did_send = true;
 
@@ -82,7 +93,7 @@ bool Track::send_frames()
         uint8_t *data = frame.data;
         uint32_t offset = 0;
 
-        while (1)
+        while (!(did_interrupt = interrupt.load()))
         {
             RTPPacket packet(ssrc, frame.timestamp, bytes_to_send, data, offset, sequence_number++, is_video);
 
@@ -100,6 +111,11 @@ bool Track::send_frames()
         }
     }
 
+    if (did_interrupt)
+    {
+        interrupt.store(false);
+    }
+
     return did_send;
 }
 
@@ -112,14 +128,18 @@ float Track::set_play_time(float npt)
 {
     // TODO clamp npt to valid track play range
 
-    play_time = npt;
+    play_time.store(npt);
+
+    interrupt.store(true);
 
     return play_time;
 }
 
 float Track::set_play_range_end(float npt)
 {
-    play_range_end = npt;
+    play_range_end.store(npt);
+
+    interrupt.store(true);
 
     return play_range_end;
 }

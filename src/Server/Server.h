@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <netinet/in.h>
 
@@ -49,18 +50,19 @@ class Server
 
         const RTSPRequest &get_request() const;
 
-        void lock();
-        void unlock();
+        void set_expires(std::chrono::steady_clock::time_point time = {});
+
+        bool is_expired();
+
+        std::mutex mutex;
 
       private:
         int fd = 0;
         const sockaddr_in6 socket_address{};
 
-        std::chrono::time_point<std::chrono::steady_clock> expires;
+        std::atomic<std::chrono::steady_clock::time_point> expires;
 
         std::string message_buffer;
-
-        std::mutex mutex;
 
         RTSPRequest request;
     };
@@ -78,7 +80,10 @@ class Server
 
     int get_expected_message_length(int connection, char *b, size_t n);
 
+    void prune_expired_connections();
+
     RWLocker<std::unordered_map<int, Connection>> connections;
+    std::atomic<size_t> expired_connection_count;
 };
 
 // rtsp_socket = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
