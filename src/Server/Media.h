@@ -12,5 +12,7 @@ struct Media
 
     std::string basename, file_name, sdp;
 
-    std::unordered_map<std::string_view, Stream::MediaType> stream_type_by_control_id;
+    // cannot touch this after loading if we want to keep (const char*) or std::string_view
+    // in Track that points to control_id here
+    std::unordered_map<std::string, Stream::MediaType> stream_type_by_control_id;
 };

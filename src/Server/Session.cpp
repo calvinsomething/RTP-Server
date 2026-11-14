@@ -76,23 +76,27 @@ void Session::Group::watch_streams()
 
     while (is_live.load())
     {
+        // TODO update to a steady rate
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
         try
         {
-            for (auto it = sessions.begin(); it != sessions.end(); ++it)
+            for (auto s = sessions.begin(); s != sessions.end(); ++s)
             {
-                if ((*it)->is_active.load())
+                if ((*s)->is_active.load())
                 {
-                    (*it)->tick();
+                    (*s)->tick();
                 }
-                else if (it->use_count() == 1) // use_count is not thread safe; however, if we do not make shared_ptr
-                                               // copies after Session::is_active is false, this should be okay
+                else if (s->use_count() == 1) // use_count is not thread safe; however, if we do not make shared_ptr
+                                              // copies after Session::is_active is false, this should be okay
                 {
-                    to_remove.push(it);
+                    to_remove.push(s);
                 }
             }
 
             while (!to_remove.empty())
             {
+                std::osyncstream(std::cout) << "removing stream\n";
                 sessions.erase(to_remove.front());
                 to_remove.pop();
             }
@@ -166,12 +170,12 @@ void Session::Group::add_session(std::shared_ptr<Session> session)
 
 // Non-Static
 //
-Session::Session(PrivateKey key, const std::string &id) : id(id), reference_count(0), is_active(1)
+Session::Session(PrivateKey key, const std::string &id) : id(id), generation(0), is_active(1)
 {
 }
 
 Session::Session(Session &&other) noexcept
-    : id(std::move(other.id)), reference_count(other.reference_count.load()), is_active(other.is_active.load())
+    : id(std::move(other.id)), generation(other.generation.load()), is_active(other.is_active.load())
 {
 }
 
@@ -185,34 +189,77 @@ std::string Session::get_id()
     return id;
 }
 
-Track &Session::emplace_track(sockaddr_in6 client_addr, std::string_view basename, std::string_view control_id,
+Track &Session::emplace_track(sockaddr_in6 client_addr, const std::string &basename, const std::string &control_id,
                               std::string_view transport_value)
 {
     return tracks.emplace_back(client_addr, basename, control_id, transport_value);
 }
 
-std::pair<float, float> Session::play()
+Session::PlayResult Session::play_impl(std::pair<NPT, NPT> play_range)
 {
-    is_playing.store(true);
+    PlayResult result;
 
-    return play_range;
-}
+    result.rtp_info.reserve(tracks.size());
 
-std::pair<float, float> Session::play(float npt_begin, float npt_end)
-{
-    is_playing.store(true);
+    // TODO if a play_range is outside the presentations play range, return 457 Invalid Range
 
-    for (auto &t : tracks)
+    if (play_range.first)
     {
-        play_range.first = t.set_play_time(npt_begin);
-
-        if (npt_end)
-        {
-            play_range.second = t.set_play_range_end(npt_end);
-        }
+        ++generation;
+        play_time.store(play_range.first.get_time());
     }
 
-    return play_range;
+    // after presentation is interrupted and play-range is updated
+    for (auto &t : tracks)
+    {
+        if (play_range.first)
+        {
+            t.set_play_time(play_range.first.get_time());
+        }
+
+        if (play_range.second)
+        {
+            t.set_play_range_end(play_range.second.get_time());
+        }
+
+        PlayResult::RTPInfo info{};
+        info.control_id = t.get_control_id();
+        info.timestamp = t.get_timestamp();
+        info.sequence_number = t.get_sequence_number() + 1;
+
+        std::osyncstream(std::cout) << "CONTROL_ID = " << info.control_id << "\n";
+
+        result.rtp_info.push_back(info);
+    }
+
+    is_playing.store(true);
+
+    result.play_range = play_range;
+
+    return result;
+}
+
+std::optional<Session::PlayResult> Session::play()
+{
+    std::optional<PlayResult> output;
+
+    if (!is_playing.load())
+    {
+        output.emplace(play_impl({}));
+    }
+
+    return output;
+}
+
+Session::PlayResult Session::play(std::pair<NPT, NPT> play_range)
+{
+    is_playing.store(false);
+
+    auto result = play_impl(play_range);
+
+    this->play_range = play_range;
+
+    return result;
 }
 
 // The PAUSE request may contain a Range header specifying when the stream or
@@ -247,15 +294,11 @@ void Session::tick()
 {
     if (is_playing.load())
     {
-        bool any_sent = false;
+        Track::read_frames(tracks, play_time, generation.load());
+
         for (auto &t : tracks)
         {
-            any_sent = any_sent || t.send_frames();
-        }
-
-        if (!any_sent)
-        {
-            is_playing = false;
+            t.send_frames(generation.load());
         }
     }
 }

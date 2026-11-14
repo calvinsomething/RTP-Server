@@ -1,7 +1,12 @@
 #include "Stream.h"
 
 #include "Exception.h"
+#include "util/Defer.h"
 #include "util/misc.h"
+#include <iostream>
+#include <libavutil/avutil.h>
+#include <libavutil/samplefmt.h>
+#include <syncstream>
 
 extern "C"
 {
@@ -39,15 +44,9 @@ void Stream::load(const char *file_name, MediaType media_type)
         throw Exception(msg);
     }
 
-    packet = av_packet_alloc();
-    if (!packet)
-    {
-        throw Exception("Failed to allocate packet");
-    }
-
     stream = ctx->streams[stream_index];
 
-    timestamp_frequency = media_type == AVMEDIA_TYPE_AUDIO ? stream->codecpar->sample_rate : VIDEO_TIMESTAMP_FREQUENCY;
+    sample_rate = media_type == AVMEDIA_TYPE_AUDIO ? stream->codecpar->sample_rate : VIDEO_SAMPLE_RATE;
 }
 
 std::string Stream::get_sdp()
@@ -83,12 +82,10 @@ Stream::Stream(Stream &&other)
 {
     ctx = other.ctx;
     stream = other.stream;
-    packet = other.packet;
     stream_index = other.stream_index;
 
     other.ctx = 0;
     other.stream = 0;
-    other.packet = 0;
     other.stream_index = 0;
 }
 
@@ -99,40 +96,89 @@ Stream::~Stream()
         avformat_close_input(&ctx);
         avformat_free_context(ctx);
     }
+}
 
+void Stream::jump_to(float timestamp)
+{
+    HANDLE_AV_ERR(
+        av_seek_frame(ctx, stream_index, av_rescale_q(timestamp * sample_rate, {1, 1}, stream->time_base), 0));
+}
+
+float Stream::sample_rate_to_npt(int64_t timestamp)
+{
+    return float(timestamp) / sample_rate;
+}
+
+int64_t Stream::npt_to_sample_rate(float npt)
+{
+    return npt * sample_rate;
+}
+
+Stream::Packet::Packet(AVPacket *packet, size_t i, int64_t timestamp, size_t session_generation)
+    : stream_index(i), session_generation(session_generation), timestamp(timestamp), packet(packet)
+{
+}
+
+Stream::Packet::Packet(Stream::Packet &&other) noexcept
+    : stream_index(other.stream_index), session_generation(other.session_generation), timestamp(other.timestamp),
+      packet(std::exchange(other.packet, nullptr))
+{
+}
+
+Stream::Packet::~Packet()
+{
     if (packet)
     {
         av_packet_free(&packet);
     }
 }
 
-void Stream::jump_to(float timestamp)
+std::pair<uint8_t *, int> Stream::Packet::get_data()
 {
-    HANDLE_AV_ERR(
-        av_seek_frame(ctx, stream_index, av_rescale_q(timestamp * timestamp_frequency, {1, 1}, stream->time_base), 0));
+    return {packet->data, packet->size};
 }
 
-float Stream::sample_rate_to_npt(int64_t timestamp)
+Stream::Packet::operator bool()
 {
-    return float(timestamp) / stream->codecpar->sample_rate;
+    return !!packet;
 }
 
-Stream::Packet Stream::read_frame()
+Stream::Packet Stream::read_frame(Stream **streams, size_t n, size_t session_generation)
 {
-    int result;
-    while ((result = av_read_frame(ctx, packet)) >= 0)
+    std::osyncstream(std::cout) << "n = " << n << "\n";
+
+    AVPacket *packet = av_packet_alloc();
+    if (!packet)
     {
-        if (packet->stream_index == stream_index)
-        {
-            return {
-                av_rescale_q(packet->pts, stream->time_base, {1, int(timestamp_frequency)}),
-                packet->size,
-                packet->data,
-            };
-        }
+        throw Exception("Failed to allocate packet");
     }
 
-    av_packet_unref(packet);
+    Defer _d0([&packet]() {
+        if (packet)
+        {
+            av_packet_free(&packet);
+        }
+    });
+
+    if (av_read_frame(streams[0]->ctx, packet) >= 0)
+    {
+        for (size_t i = 0; i < n; ++i)
+        {
+            std::osyncstream(std::cout) << i << " stream = " << streams[i] << " (packet = " << packet->stream_index
+                                        << ")\n";
+            if (streams[i]->stream_index == packet->stream_index)
+            {
+                Packet p = {
+                    packet,
+                    i,
+                    av_rescale_q(packet->pts, streams[i]->stream->time_base, {1, int(streams[i]->sample_rate)}),
+                    session_generation,
+                };
+                packet = 0; // prevent packet from being freed
+                return p;
+            }
+        }
+    }
 
     return {};
 }

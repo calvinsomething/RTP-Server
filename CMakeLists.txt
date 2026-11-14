@@ -9,35 +9,35 @@ add_compile_options(-pie -Wall -pthread)
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
 	add_compile_options(-O2)
 elseif(SANITIZE STREQUAL "Thread")
-	set(COMPILE_OPTIONS "-fsanitize=thread")
+	set(compile_options "-fsanitize=thread")
 else()
-	set(COMPILE_OPTIONS "-fsanitize=address,undefined")
+	set(compile_options "-fsanitize=address,undefined")
 endif()
 
-add_compile_options(${COMPILE_OPTIONS})
-add_link_options(${COMPILE_OPTIONS})
+add_compile_options(${compile_options})
+add_link_options(${compile_options})
 
-set(MEDIA_DIRECTORY ${CMAKE_BINARY_DIR}/media)
-add_compile_definitions("MEDIA_DIRECTORY=\"${MEDIA_DIRECTORY}\"")
+set(media_directory ${CMAKE_BINARY_DIR}/media)
+add_compile_definitions("MEDIA_DIRECTORY=\"${media_directory}\"")
 
 # Source Files
-set(SOURCE_DIR src)
+set(source_dir src)
 
 add_executable(${CMAKE_PROJECT_NAME})
 
-set(SOURCE_FILES
+set(source_files
 	main.cpp)
 
 target_include_directories(${CMAKE_PROJECT_NAME}
 	PRIVATE
 		${CMAKE_SOURCE_DIR}/src)
 
-foreach(path ${SOURCE_FILES})
-	target_sources(${CMAKE_PROJECT_NAME} PRIVATE "${SOURCE_DIR}/${path}")
+foreach(path ${source_files})
+	target_sources(${CMAKE_PROJECT_NAME} PRIVATE "${source_dir}/${path}")
 endforeach()
 
 # Libraries
-set(SERVER_FILES
+set(server_files
 	Server.cpp
 	dispatch.cpp
 	Connection.cpp
@@ -52,7 +52,7 @@ set(SERVER_FILES
 	Track.cpp
 	UDP.cpp)
 
-set(UTIL_FILES
+set(util_files
 	misc.cpp
 	Defer.cpp
 	RingBuffer.cpp
@@ -61,14 +61,14 @@ set(UTIL_FILES
 foreach(lib Server;util)
 	add_library(${lib})
 
-	string(TOUPPER ${lib} lib_upper)
-
 	target_include_directories(${lib}
 		PRIVATE
 			${CMAKE_SOURCE_DIR}/src)
 
-	foreach(path ${${lib_upper}_FILES})
-		target_sources(${lib} PRIVATE "${SOURCE_DIR}/${lib}/${path}")
+	string(TOLOWER ${lib} lib_lower)
+
+	foreach(path ${${lib_lower}_files})
+		target_sources(${lib} PRIVATE "${source_dir}/${lib}/${path}")
 	endforeach()
 
 	target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${lib})

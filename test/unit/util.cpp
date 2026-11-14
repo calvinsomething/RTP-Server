@@ -1,7 +1,6 @@
 #include "gtest/gtest.h"
 
 #include <chrono>
-#include <utility>
 
 #include "util/NPT.h"
 #include "util/misc.h"
@@ -32,22 +31,12 @@ TEST(UtilTest, format_npt_sec)
 {
     NPT npt(15.25);
 
-    ASSERT_EQ(npt.get_time(), "15.25");
-}
-
-TEST(UtilTest, format_npt_range)
-{
-    NPT a(15.25), b(20);
-
-    auto npt_range = NPT::format_range(a, b);
-
-    ASSERT_EQ(npt_range, "15.25-20");
+    ASSERT_EQ(npt.sec(), "15.25");
 }
 
 TEST(UtilTest, format_npt_hhmmss)
 {
     NPT npt(/* 1h */ 1 * 3600 + /* 35m */ 35 * 60 + /* 11.5s */ 11.5);
-    npt.set_mode(NPT::Mode::HHMMSS);
 
-    ASSERT_EQ(npt.get_time(), "1:35:11");
+    ASSERT_EQ(npt.hhmmss(), "1:35:11");
 }

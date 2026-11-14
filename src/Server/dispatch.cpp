@@ -1,6 +1,8 @@
 #include "dispatch.h"
 
+#include <iostream>
 #include <optional>
+#include <syncstream>
 
 #include "Exception.h"
 #include "RTSPRequest.h"
@@ -64,9 +66,9 @@ std::string_view get_endpoint_from_url(std::string_view url)
 {
     size_t endpoint_index = util::find_nth_of(url, '/', 3);
 
-    if (endpoint_index != std::string::npos && endpoint_index < url.size() - 1)
+    if (endpoint_index != std::string::npos)
     {
-        return std::string_view(url.begin() + endpoint_index + 1, url.end());
+        return url.substr(endpoint_index + 1);
     }
 
     return "";
@@ -117,6 +119,7 @@ RTSPResponse handle_describe(const RTSPRequest &request)
 
 RTSPResponse handle_setup(const RTSPRequest &request)
 {
+    std::osyncstream(std::cout) << "HANDLE_SETUP\n";
     RTSPResponse response;
 
     auto url_parts = util::split(get_endpoint_from_url(request.get_url()), '/');
@@ -136,7 +139,8 @@ RTSPResponse handle_setup(const RTSPRequest &request)
         {
             try
             {
-                track = &session->emplace_track(request.client_addr, url_parts[0], url_parts[1], transport_value);
+                track = &session->emplace_track(request.client_addr, std::string(url_parts[0]),
+                                                std::string(url_parts[1]), transport_value);
                 break;
             }
             catch (Exception &e)
@@ -192,32 +196,104 @@ RTSPResponse handle_options(const RTSPRequest &request)
 // and MAY support the clock and smpte formats.
 RTSPResponse handle_play(const RTSPRequest &request)
 {
+    RTSPResponse response;
+
+    std::osyncstream(std::cout) << "HANDLE_PLAY: " << request.get_url() << "\n";
     std::string session_id = request.get_header("session");
 
     std::shared_ptr<Session> session = Session::get(session_id);
 
     std::string range = request.get_header("range");
 
-    std::pair<NPT, NPT> play_range;
+    std::string_view endpoint = get_endpoint_from_url(request.get_url());
+    if (endpoint.empty())
+    {
+        response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
+    }
+
+    std::string_view basename;
+    bool non_aggregate = 0;
+    {
+        size_t slash_pos = endpoint.find('/');
+        if (slash_pos != std::string::npos)
+        {
+            basename = endpoint.substr(0, slash_pos);
+            non_aggregate = 1;
+        }
+        else
+        {
+            basename = endpoint;
+        }
+    }
+
+    auto media = Media::by_basename.find(basename);
+    if (media == Media::by_basename.end())
+    {
+        response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
+    }
+    else if (non_aggregate)
+    {
+        response.set_status(RTSPResponse::StatusCode::OnlyAggregateOperationAllowed);
+        return response;
+    }
+
+    response.set_header("CSeq", request.get_header("cseq"));
+    response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
+
+    Session::PlayResult play_result;
 
     if (range.empty())
     {
-        play_range = session->play();
+        auto result = session->play();
+        if (!result)
+        {
+            response.set_status(RTSPResponse::StatusCode::OK);
+            return response;
+        }
+
+        play_result = result.value();
     }
     else
     {
-        auto f_range = NPT::parse_range_header(range);
-
-        play_range = session->play(f_range.first, f_range.second);
+        play_result = session->play(NPT::parse_range_header(range));
     }
 
-    RTSPResponse response;
+    {
+        std::string range;
+        range.reserve(64);
 
-    response.set_header("CSeq", request.get_header("cseq"));
+        range += std::string("npt=") + play_result.play_range.first.sec();
 
-    response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
+        if (play_result.play_range.second)
+        {
+            range += '-';
+            range += play_result.play_range.second.sec();
+        }
 
-    response.set_header("Range", std::string("npt=") + NPT::format_range(play_range.first, play_range.second));
+        response.set_header("Range", range);
+    }
+
+    std::string url = std::string("url=").append(request.get_url()) + '/';
+
+    std::string rtp_info;
+    rtp_info.reserve(512);
+
+    for (auto &info : play_result.rtp_info)
+    {
+        rtp_info += util::join(
+                        {
+                            std::string(url).append(info.control_id),
+                            "seq=" + util::int_to_string(info.sequence_number),
+                            "rtptime:" + util::int_to_string(info.timestamp),
+                        },
+                        ";") +
+                    ",\n";
+    }
+    rtp_info.resize(rtp_info.size() - 2);
+
+    response.set_header("RTP-Info", rtp_info);
 
     response.set_status(RTSPResponse::StatusCode::OK);
 

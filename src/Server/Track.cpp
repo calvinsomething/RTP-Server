@@ -1,6 +1,8 @@
 #include "Track.h"
 
 #include <cstdint>
+#include <iostream>
+#include <syncstream>
 
 #include "Exception.h"
 #include "RTPPacket.h"
@@ -8,8 +10,7 @@
 #include "Stream.h"
 
 /*
-// TODO
-// use Stream::load without a media type to get the SDP and store the media types
+// sdp example:
 // m=video 0 RTP/AVP 96
 // b=AS:6650
 // a=rtpmap:96 H264/90000
@@ -23,7 +24,7 @@ profile-level-id=64002A
 // a=control:streamid=1
 */
 
-Track::Track(sockaddr_in6 client_addr, std::string_view basename, std::string_view control_id,
+Track::Track(sockaddr_in6 client_addr, const std::string &basename, const std::string &control_id,
              std::string_view transport_header_value)
     : transport(client_addr, transport_header_value)
 {
@@ -33,22 +34,35 @@ Track::Track(sockaddr_in6 client_addr, std::string_view basename, std::string_vi
         throw Exception(Exception::Prefix{"Invalid presentation name: "}, basename);
     }
 
-    Stream::MediaType stream_type = media->second->stream_type_by_control_id[control_id];
+    auto stream_type = media->second->stream_type_by_control_id.find(control_id);
 
-    stream.load(media->second->file_name.c_str(), stream_type);
+    if (stream_type == media->second->stream_type_by_control_id.end())
+    {
+        throw Exception(Exception::Prefix{"unknown control id: "}, control_id);
+    }
 
-    is_video = stream_type == Stream::MediaType::AVMEDIA_TYPE_VIDEO;
+    this->control_id = stream_type->first;
+
+    is_video = stream_type->second == Stream::MediaType::AVMEDIA_TYPE_VIDEO;
+
+    // load file
+    stream.load(media->second->file_name.c_str(), stream_type->second);
 
     ssrc = rng.get();
+    sequence_number = rng.get();
+    initial_timestamp = rng.get();
 }
 
 Track::Track(Track &&other) : transport(std::move(other.transport)), stream(std::move(other.stream))
 {
-    is_video = 0;
-    sequence_number = 0;
-    ssrc = 0;
+    control_id = other.control_id;
+    is_video = other.is_video;
+    sequence_number = other.sequence_number;
+    ssrc = other.ssrc;
+    npt_offset = other.npt_offset;
 
-    interrupt.store(other.interrupt.load());
+    other.control_id = "";
+
     play_time.store(other.play_time.load());
     play_range_end.store(other.play_range_end.load());
 }
@@ -66,57 +80,89 @@ std::string_view Track::get_id_from_uri(std::string_view uri)
     return std::string_view(uri.begin() + i + key_str.size(), uri.end());
 }
 
-bool Track::send_frames()
+void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_time, size_t session_generation)
 {
-    float cutoff = play_time.load() + frame_buffer_size_seconds;
-    if (play_range_end)
+    if (tracks.empty())
     {
-        cutoff = play_range_end.load() < cutoff ? play_range_end.load() : cutoff;
+        throw Exception("send_frames called with 0 tracks");
     }
 
-    bool did_send = false, did_interrupt = false;
-
-    while (!(did_interrupt = interrupt.load()) && play_time < cutoff)
+    Stream **streams = static_cast<Stream **>(alloca(tracks.size() * sizeof(nullptr)));
+    for (size_t i = 0; i < tracks.size(); ++i)
     {
-        did_send = true;
+        streams[i] = &tracks[i].stream;
+    }
 
-        Stream::Packet frame = stream.read_frame();
-        if (!frame.size || !frame.data)
+    float pt = play_time.load(), cutoff = pt + frame_buffer_size_seconds, end = tracks[0].play_range_end.load();
+    if (end)
+    {
+        cutoff = end < cutoff ? end : cutoff;
+    }
+
+    int64_t *play_times = static_cast<decltype(play_times)>(alloca(tracks.size() * sizeof(*play_times)));
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        play_times[i] = -1;
+    }
+
+    while (pt < cutoff)
+    {
+        Stream::Packet packet = Stream::read_frame(streams, tracks.size(), session_generation);
+        if (!packet)
         {
-            // TODO
-            // done? always error?
+            throw Exception("Failed to read packet from stream.");
         }
 
-        play_time = stream.sample_rate_to_npt(frame.timestamp);
+        tracks[packet.stream_index].queue_packet(packet);
 
-        int bytes_to_send = frame.size;
-        uint8_t *data = frame.data;
-        uint32_t offset = 0;
+        play_times[packet.stream_index] = packet.timestamp;
 
-        while (!(did_interrupt = interrupt.load()))
+        int64_t min_play_time = packet.timestamp;
+        for (size_t i = 0; i < tracks.size(); ++i)
         {
-            RTPPacket packet(ssrc, frame.timestamp, bytes_to_send, data, offset, sequence_number++, is_video);
-
-            transport.send(packet.data, packet.length);
-
-            uint32_t bytes_sent = packet.get_bytes_written();
-
-            if (bytes_sent >= uint32_t(bytes_to_send))
+            if (play_times[i] != -1)
             {
-                break;
+                min_play_time = play_times[i] < min_play_time ? play_times[i] : min_play_time;
+            }
+        }
+
+        pt = tracks[packet.stream_index].stream.sample_rate_to_npt(packet.timestamp);
+    }
+
+    play_time.store(pt);
+}
+
+void Track::queue_packet(Stream::Packet &packet)
+{
+    packet_queue.emplace(std::move(packet));
+}
+
+void Track::send_frames(size_t session_generation)
+{
+    while (!packet_queue.empty())
+    {
+        Stream::Packet &frame = packet_queue.front();
+
+        if (frame.session_generation == session_generation)
+        {
+            auto [data, bytes_to_send] = frame.get_data();
+            uint32_t offset = 0;
+
+            while (offset < uint32_t(bytes_to_send))
+            {
+                RTPPacket packet(ssrc, initial_timestamp + frame.timestamp, bytes_to_send, data, offset,
+                                 sequence_number++, is_video);
+
+                transport.send(packet.data, packet.length);
+
+                offset += packet.get_bytes_written();
             }
 
-            bytes_to_send -= bytes_sent;
-            offset += bytes_sent;
+            play_time = stream.sample_rate_to_npt(frame.timestamp);
         }
-    }
 
-    if (did_interrupt)
-    {
-        interrupt.store(false);
+        packet_queue.pop();
     }
-
-    return did_send;
 }
 
 float Track::get_play_time()
@@ -124,13 +170,28 @@ float Track::get_play_time()
     return play_time;
 }
 
+uint32_t Track::get_timestamp()
+{
+    return initial_timestamp + stream.npt_to_sample_rate(play_time);
+}
+
+std::string_view Track::get_control_id()
+{
+    return control_id;
+}
+
+uint16_t Track::get_sequence_number()
+{
+    return sequence_number;
+}
+
+void Track::set_play_range(std::pair<NPT, NPT> play_range)
+{
+}
+
 float Track::set_play_time(float npt)
 {
-    // TODO clamp npt to valid track play range
-
-    play_time.store(npt);
-
-    interrupt.store(true);
+    play_time.store(npt - npt_offset);
 
     return play_time;
 }
@@ -138,8 +199,6 @@ float Track::set_play_time(float npt)
 float Track::set_play_range_end(float npt)
 {
     play_range_end.store(npt);
-
-    interrupt.store(true);
 
     return play_range_end;
 }

@@ -2,7 +2,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <string>
 #include <unordered_map>
@@ -10,6 +12,7 @@
 
 #include "Track.h"
 #include "util/Locker.h"
+#include "util/NPT.h"
 #include "util/RNG.h"
 
 // RFC: The time parameter may be used to aid in synchronization
@@ -39,6 +42,19 @@ class Session
     };
 
   public:
+    struct PlayResult
+    {
+        struct RTPInfo
+        {
+            std::string_view control_id;
+            uint32_t timestamp;
+            uint16_t sequence_number;
+        };
+
+        std::pair<NPT, NPT> play_range;
+        std::vector<RTPInfo> rtp_info;
+    };
+
     static void init();
     static std::shared_ptr<Session> get();
     static std::shared_ptr<Session> get(const std::string &id);
@@ -52,15 +68,16 @@ class Session
 
     float get_npt();
 
-    std::pair<float, float> play();
-    std::pair<float, float> play(float npt_begin, float npt_end);
+    std::optional<PlayResult> play();
+    PlayResult play(std::pair<NPT, NPT> play_range);
+    PlayResult play_impl(std::pair<NPT, NPT> play_range);
 
     void pause();
     void pause(float npt);
 
     std::string get_id();
 
-    Track &emplace_track(sockaddr_in6 client_addr, std::string_view basename, std::string_view control_id,
+    Track &emplace_track(sockaddr_in6 client_addr, const std::string &basename, const std::string &control_id,
                          std::string_view transport_value);
 
   private:
@@ -73,18 +90,18 @@ class Session
     Group *group;
 
     std::string id;
-    std::atomic<int> reference_count;
+    // generation acts as a version number for the session, so that outdated queued packets may be discarded
+    std::atomic<size_t> generation;
 
     std::vector<Track> tracks;
-
-    std::queue<std::pair<float, float>> play_ranges_queue;
 
     // TODO Session: header's timeout= parameter (default 60s per RFC 2326 if the client doesn't negotiate otherwise)
     // should match Connection::expires
     std::chrono::time_point<std::chrono::steady_clock> expires_at;
 
     // play_range.second == 0 -> undefined end value
-    std::pair<float, float> play_range = {};
+    std::pair<NPT, NPT> play_range = {};
+    std::atomic<float> play_time = 0;
 
     std::atomic<bool> is_active = 1, is_playing = 0;
 

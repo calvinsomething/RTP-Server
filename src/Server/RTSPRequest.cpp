@@ -178,6 +178,11 @@ void RTSPRequest::set_request_line_parts(std::string_view line)
 
         i = j + 1;
     }
+
+    if (url.ends_with('/'))
+    {
+        url.resize(url.size() - 1);
+    }
 }
 
 std::string_view RTSPRequest::get_method() const

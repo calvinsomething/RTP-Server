@@ -38,12 +38,12 @@ Server::Connection::Connection(int fd, sockaddr_in6 socket_address) : fd(fd), so
         std::cout << __LINE__ << " setsockopt failed\n";
     }
 
-    expires.store(std::chrono::steady_clock::now() + MIN_CONNECTION_LIFETIME);
+    expires.store(std::chrono::system_clock::now() + MIN_CONNECTION_LIFETIME);
 
     request.client_addr = socket_address;
 }
 
-void Server::Connection::set_expires(std::chrono::steady_clock::time_point time)
+void Server::Connection::set_expires(std::chrono::system_clock::time_point time)
 {
     expires.store(time);
 }
@@ -96,10 +96,10 @@ void Server::Connection::append_to_message(const char *b, size_t n)
 
     request.parse_request(message_buffer);
 
-    expires.store(std::chrono::steady_clock::now() + MAX_CONNECTION_LIFETIME);
+    expires.store(std::chrono::system_clock::now() + MAX_CONNECTION_LIFETIME);
 }
 
 bool Server::Connection::is_expired()
 {
-    return std::chrono::steady_clock::now() >= expires.load();
+    return std::chrono::system_clock::now() >= expires.load();
 }

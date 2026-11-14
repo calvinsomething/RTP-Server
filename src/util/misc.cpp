@@ -6,7 +6,7 @@
 namespace util
 {
 
-std::string get_date_string(std::chrono::time_point<std::chrono::system_clock> timestamp)
+std::string get_date_string(std::chrono::system_clock::time_point timestamp)
 {
     auto t = std::chrono::system_clock::to_time_t(timestamp);
 
@@ -35,6 +35,43 @@ std::vector<std::string_view> split(std::string_view str, char c)
     }
 
     return output;
+}
+
+template <typename String> std::string _join(String *parts, size_t part_count, std::string_view sep)
+{
+    size_t n = -sep.size();
+
+    for (size_t i = 0; i < part_count; ++i)
+    {
+        n += parts[i].size() + sep.size();
+    }
+
+    std::string buffer(n, 0);
+
+    auto it = buffer.begin();
+    size_t sep_size = 0;
+
+    for (size_t i = 0; i < part_count; ++i)
+    {
+        std::memcpy(it.base(), sep.data(), sep_size);
+        it += sep_size;
+        sep_size = sep.size();
+
+        std::memcpy(it.base(), parts[i].data(), parts[i].size());
+        it += parts[i].size();
+    }
+
+    return buffer;
+}
+
+std::string join(const std::string *parts, size_t part_count, std::string_view sep)
+{
+    return _join(parts, part_count, sep);
+}
+
+std::string join(const std::string_view *parts, size_t part_count, std::string_view sep)
+{
+    return _join(parts, part_count, sep);
 }
 
 size_t find_nth_of(std::string_view s, char c, size_t n)

@@ -45,11 +45,7 @@ RTPTransport::RTPTransport(sockaddr_in6 client_addr, std::string_view request_he
         throw Exception("Invalid transport profile.");
     }
 
-    if (lower_transport.empty())
-    {
-        lower_transport = "udp";
-    }
-    else if (lower_transport != "udp")
+    if (!lower_transport.empty() && lower_transport != "udp")
     {
         throw Exception("Invalid lower-transport.");
     }

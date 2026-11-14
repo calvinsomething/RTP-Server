@@ -14,6 +14,10 @@ Media all_media[] = {
     MEDIA(sample, mp4),
 };
 
+// TODO
+// probably need a "a=control:<presentation_url>" before the first "m=..." to let the client know the aggregate control
+// endpoint "m=video 0 RTP/AVP 96" the 0 means a closed port, should be replaced with a non-zero (9 means ignore this
+// port number)
 class SDP_Loader
 {
   public:
@@ -42,7 +46,8 @@ class SDP_Loader
     {
         std::istringstream ss(m.sdp);
 
-        std::string buffer(64, 0), media_type;
+        constexpr size_t buffer_len = 128;
+        std::string buffer(buffer_len, 0), media_type;
 
         while (ss.getline(buffer.data(), buffer.size()) && buffer[0])
         {
@@ -60,6 +65,8 @@ class SDP_Loader
                     m.stream_type_by_control_id[control_id] = mt->second;
                 }
             }
+
+            buffer.replace(0, buffer_len, buffer_len, 0);
         }
     }
 };

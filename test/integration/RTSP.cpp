@@ -1,10 +1,11 @@
+#include "RTSPTest.h"
+
 #include <sys/socket.h>
 
 #include <cstdio>
-#include <type_traits>
 
+#include "../src/Server/Server.h"
 #include "../test_common.h"
-#include "RTSPTest.h"
 
 TEST_F(RTSPTest, DescribeRequest)
 {
@@ -56,23 +57,9 @@ TEST_F(RTSPTest, OptionsRequest)
     }
 }
 
-std::string send_setup_request(RTSPTest *test, int (RTSPTest::*get_fd)() const,
-                               int (RTSPTest::*receive)(char *buffer, size_t buffer_size))
-{
-    HANDLE_INT_RESULT(send((test->*get_fd)(), setup_test_message, sizeof(setup_test_message) - 1, 0));
-
-    std::string buffer(2048, 0);
-
-    int n = (test->*receive)(buffer.data(), buffer.size());
-    HANDLE_INT_RESULT(n);
-
-    return buffer;
-}
-
 TEST_F(RTSPTest, SetupRequest)
 {
-    std::string response = send_setup_request(this, &std::remove_reference_t<decltype(*this)>::get_fd,
-                                              &std::remove_reference_t<decltype(*this)>::receive);
+    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
 
     for (auto p : setup_test_response_parts)
     {
@@ -80,10 +67,39 @@ TEST_F(RTSPTest, SetupRequest)
     }
 }
 
+TEST_F(RTSPTest, PlayNonAggregateRequest)
+{
+    const char setup_message_2[] = "SETUP rtsp://example.com/sample/streamid=1 RTSP/1.0\n"
+                                   "CSeq: 303\n"
+                                   "Transport: RTP/AVP;unicast;client_port=4588-4589\n\n";
+
+    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
+    std::string response_2 = make_request(setup_message_2, sizeof(setup_message_2) - 1);
+
+    std::string play_message =
+        build_control_message(response, play_test_message_non_aggr_fmt, sizeof(play_test_message_non_aggr_fmt));
+
+    HANDLE_INT_RESULT(send(get_fd(), play_message.data(), play_message.size(), 0));
+
+    response.replace(0, response.size(), response.size(), 0);
+
+    int n = receive(response.data(), response.size());
+    HANDLE_INT_RESULT(n);
+
+    response.resize(n);
+    ASSERT_EQ(response, "RTSP/1.0 460 Only Aggregate Operation Allowed\n\n");
+}
+
 TEST_F(RTSPTest, PlayRequest)
 {
-    std::string response = send_setup_request(this, &std::remove_reference_t<decltype(*this)>::get_fd,
-                                              &std::remove_reference_t<decltype(*this)>::receive);
+    const char setup_message_2[] = "SETUP rtsp://example.com/sample/streamid=1 RTSP/1.0\n"
+                                   "CSeq: 303\n"
+                                   "Transport: RTP/AVP;unicast;client_port=4588-4589\n\n";
+
+    int udp_fd = bind_udp_socket();
+
+    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
+    std::string response_2 = make_request(setup_message_2, sizeof(setup_message_2) - 1);
 
     std::string play_message = build_control_message(response, play_test_message_fmt, sizeof(play_test_message_fmt));
 
@@ -101,13 +117,15 @@ TEST_F(RTSPTest, PlayRequest)
         ASSERT_NE(response.find(p), std::string::npos);
     }
 
-    // TODO Test UDP packet received
+    // TODO test this and break loop
+    response = receive_udp(udp_fd);
+
+    std::cout << "UDP: " << response;
 }
 
 TEST_F(RTSPTest, PauseRequest)
 {
-    std::string response = send_setup_request(this, &std::remove_reference_t<decltype(*this)>::get_fd,
-                                              &std::remove_reference_t<decltype(*this)>::receive);
+    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
 
     std::string pause_message = build_control_message(response, pause_test_message_fmt, sizeof(pause_test_message_fmt));
 
@@ -122,6 +140,4 @@ TEST_F(RTSPTest, PauseRequest)
     {
         ASSERT_NE(response.find(p), std::string::npos);
     }
-
-    // TODO Test UDP packet received
 }

@@ -50,7 +50,7 @@ class Server
 
         const RTSPRequest &get_request() const;
 
-        void set_expires(std::chrono::steady_clock::time_point time = {});
+        void set_expires(std::chrono::system_clock::time_point time = {});
 
         bool is_expired();
 
@@ -60,7 +60,7 @@ class Server
         int fd = 0;
         const sockaddr_in6 socket_address{};
 
-        std::atomic<std::chrono::steady_clock::time_point> expires;
+        std::atomic<std::chrono::system_clock::time_point> expires;
 
         std::string message_buffer;
 

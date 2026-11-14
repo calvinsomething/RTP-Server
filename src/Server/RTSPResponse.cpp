@@ -55,6 +55,10 @@ std::string_view RTSPResponse::get_status_string(StatusCode sc)
         {StatusCode::OK, "200 OK"},
         {StatusCode::NotFound, "404 Not Found"},
         {StatusCode::NotAcceptable, "406 Not Acceptable"},
+        {StatusCode::NotAcceptable, "406 Not Acceptable"},
+        {StatusCode::InvalidRange, "457 Invalid Range"},
+        {StatusCode::AggregateOperationNotAllowed, "459 Aggregate Operation Not Allowed"},
+        {StatusCode::OnlyAggregateOperationAllowed, "460 Only Aggregate Operation Allowed"},
     };
 
     auto s = status_strings.find(sc);

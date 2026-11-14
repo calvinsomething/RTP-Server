@@ -12,6 +12,7 @@ class RTSPResponse
 
         NotFound = 404,
         NotAcceptable = 406,
+        InvalidRange = 457,
         AggregateOperationNotAllowed = 459,
         OnlyAggregateOperationAllowed = 460,
     };

@@ -128,3 +128,52 @@ std::string RTSPTest::build_control_message(const std::string &response, const c
 
     return message;
 }
+
+int RTSPTest::bind_udp_socket()
+{
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    HANDLE_INT_RESULT(fd);
+
+    sockaddr_in6 addr = {};
+    addr.sin6_port = 4588;
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr = in6addr_loopback;
+
+    HANDLE_INT_RESULT(bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)));
+
+    return fd;
+}
+
+std::string RTSPTest::make_request(const char *message, size_t message_length)
+{
+    HANDLE_INT_RESULT(send(get_fd(), message, message_length, 0));
+
+    std::string buffer(2048, 0);
+
+    int n = receive(buffer.data(), buffer.size());
+    HANDLE_INT_RESULT(n);
+
+    return buffer;
+}
+
+std::string RTSPTest::receive_udp(int fd)
+{
+    // If the caller is not interested in the source address, src_addr and addrlen should be specified as NULL.
+    // sockaddr_in6 addr = {};
+    // socklen_t addr_size = sizeof(addr);
+
+    std::string b(1024, 0);
+
+    std::cout << "receive_udp\n";
+
+    // MSG_TRUNC: return the real length of the packet or datagram, even when it was longer than the passed buffer
+    int n = recvfrom(fd, b.data(), b.size(), 0, nullptr, nullptr); // reinterpret_cast<sockaddr *>(&addr), &addr_size);
+    HANDLE_INT_RESULT(n);
+
+    if (int(b.size()) < n)
+    {
+        b.resize(n);
+    }
+
+    return b;
+}
