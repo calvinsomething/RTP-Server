@@ -25,7 +25,7 @@ class Stream
 
         std::pair<uint8_t *, int> get_data();
 
-        size_t stream_index = 0, session_generation = 0;
+        size_t stream_index = -1, session_generation = 0;
         int64_t timestamp = 0;
 
       private:
@@ -35,19 +35,20 @@ class Stream
     static Packet read_frame(Stream **streams, size_t n, size_t session_generation);
 
     Stream() = default;
-    ~Stream();
-    Stream(Stream &&other);
+    Stream(Stream &&other) noexcept;
+    Stream &operator=(Stream &&other) noexcept;
 
-    Stream(Stream &other) = delete;
-    void operator=(Stream &other) = delete;
-    void operator=(Stream &&other) = delete;
+    ~Stream();
+
+    void swap(Stream &other) noexcept;
 
     void load(const char *file_name);
     void load(const char *file_name, MediaType media_type);
 
     int64_t get_end_time();
 
-    void jump_to(float timestamp);
+    void seek(float timestamp);
+
     float sample_rate_to_npt(int64_t timestamp);
     int64_t npt_to_sample_rate(float npt);
 

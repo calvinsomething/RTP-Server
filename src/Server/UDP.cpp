@@ -1,11 +1,12 @@
 #include "UDP.h"
 
-#include <cstdint>
 #include <netinet/in.h>
-#include <queue>
 #include <sys/socket.h>
-#include <type_traits>
 #include <unistd.h>
+
+#include <cstdint>
+#include <queue>
+#include <type_traits>
 
 #include "../util/Locker.h"
 #include "Exception.h"
@@ -62,30 +63,47 @@ uint16_t get_even_port()
 
 void insert_even_port(uint16_t port)
 {
-    even_ports->use([=](std::remove_reference_t<decltype(*even_ports)>::type &ep) { ep.push(port); });
+    even_ports->use([=](std::remove_pointer_t<decltype(even_ports)>::type &ep) { ep.push(port); });
 }
 
 // Socket
-Socket::Socket()
+Socket::Socket(Socket &&other) noexcept
 {
+    swap(other);
+}
+
+void Socket::swap(Socket &other) noexcept
+{
+    std::swap(socket_fd, other.socket_fd);
+    std::swap(port, other.port);
+}
+
+Socket &Socket::operator=(Socket other)
+{
+    reset();
+    swap(other);
+    return *this;
 }
 
 Socket::~Socket()
 {
-    if (socket_fd)
-    {
-        close(socket_fd);
-        reset_port();
-    }
+    reset();
 }
 
-void Socket::reset_port()
+void Socket::reset() noexcept
 {
     if (port && port % 2 == 0)
     {
         insert_even_port(port);
-        port = 0;
     }
+
+    if (socket_fd >= 0)
+    {
+        close(socket_fd);
+    }
+
+    port = 0;
+    socket_fd = -1;
 }
 
 bool Socket::bind()
@@ -95,7 +113,7 @@ bool Socket::bind()
 
 bool Socket::bind(uint16_t port)
 {
-    reset_port();
+    reset();
 
     socket_fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
     if (socket_fd < 0)
@@ -105,7 +123,7 @@ bool Socket::bind(uint16_t port)
 
     sockaddr_in6 address{};
     address.sin6_addr = in6addr_any;
-    address.sin6_port = port;
+    address.sin6_port = htons(port);
     address.sin6_family = AF_INET6;
 
     if (::bind(socket_fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0)

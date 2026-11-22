@@ -15,7 +15,7 @@ class RTSPTest : public testing::Test
     std::string get_session_id(const std::string &response);
     std::string build_control_message(const std::string &response, const char *message_fmt, size_t message_fmt_size);
 
-    int bind_udp_socket();
+    int bind_udp_socket(short port);
     std::string receive_udp(int fd);
 
   private:

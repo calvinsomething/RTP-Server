@@ -115,11 +115,9 @@ std::string RTSPTest::get_session_id(const std::string &response)
     return response.substr(session_index, session_id_len);
 }
 
-std::string RTSPTest::build_control_message(const std::string &response, const char *message_fmt,
+std::string RTSPTest::build_control_message(const std::string &session_id, const char *message_fmt,
                                             size_t message_fmt_size)
 {
-    std::string session_id = get_session_id(response);
-
     size_t message_size = message_fmt_size - sizeof("%s") + session_id.size(); // size of test message fmt + session ID
 
     std::string message(message_size, 0);
@@ -127,21 +125,6 @@ std::string RTSPTest::build_control_message(const std::string &response, const c
     std::sprintf(message.data(), message_fmt, session_id.c_str());
 
     return message;
-}
-
-int RTSPTest::bind_udp_socket()
-{
-    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
-    HANDLE_INT_RESULT(fd);
-
-    sockaddr_in6 addr = {};
-    addr.sin6_port = 4588;
-    addr.sin6_family = AF_INET6;
-    addr.sin6_addr = in6addr_loopback;
-
-    HANDLE_INT_RESULT(bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)));
-
-    return fd;
 }
 
 std::string RTSPTest::make_request(const char *message, size_t message_length)
@@ -156,24 +139,40 @@ std::string RTSPTest::make_request(const char *message, size_t message_length)
     return buffer;
 }
 
+int RTSPTest::bind_udp_socket(short port)
+{
+    int fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    HANDLE_INT_RESULT(fd);
+
+    sockaddr_in6 addr = {};
+    addr.sin6_port = htons(port);
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr = in6addr_loopback;
+
+    HANDLE_INT_RESULT(bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)));
+
+    return fd;
+}
+
 std::string RTSPTest::receive_udp(int fd)
 {
-    // If the caller is not interested in the source address, src_addr and addrlen should be specified as NULL.
-    // sockaddr_in6 addr = {};
-    // socklen_t addr_size = sizeof(addr);
-
-    std::string b(1024, 0);
+    std::string b(4096, 0);
 
     std::cout << "receive_udp\n";
 
-    // MSG_TRUNC: return the real length of the packet or datagram, even when it was longer than the passed buffer
-    int n = recvfrom(fd, b.data(), b.size(), 0, nullptr, nullptr); // reinterpret_cast<sockaddr *>(&addr), &addr_size);
+    int n = recv(fd, b.data(), b.size(), MSG_TRUNC);
     HANDLE_INT_RESULT(n);
 
-    if (int(b.size()) < n)
+    if (n > int(b.size()))
+    {
+        std::cout << "UDP message truncated. (len = " << n << ", lost = " << n - int(b.size()) << ")\n";
+    }
+    else if (int(b.size()) < n)
     {
         b.resize(n);
     }
+
+    std::cout << "UDP Packet:\n" << b << "\n";
 
     return b;
 }

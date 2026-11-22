@@ -21,9 +21,14 @@ inline const char setup_test_message[] = "SETUP rtsp://example.com/sample/stream
                                          "CSeq: 302\n"
                                          "Transport: RTP/AVP;unicast;client_port=4588-4589\n\n";
 
+inline const char setup_test_message_fmt[] = "SETUP rtsp://example.com/sample/streamid=1 RTSP/1.0\n"
+                                             "CSeq: 303\n"
+                                             "Session: %s\n"
+                                             "Transport: RTP/AVP;unicast;client_port=4590-4591\n\n";
+
 inline const char setup_test_message_2[] = "SETUP rtsp://example.com/sample/streamid=1 RTSP/1.0\n"
                                            "CSeq: 303\n"
-                                           "Transport: RTP/AVP;unicast;client_port=4588-4589\n\n";
+                                           "Transport: RTP/AVP;unicast;client_port=4590-4591\n\n";
 
 inline const char play_test_message_fmt[] = "PLAY rtsp://example.com/sample RTSP/1.0\n"
                                             "CSeq: 302\n"

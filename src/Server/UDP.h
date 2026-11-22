@@ -13,7 +13,13 @@ void insert_even_port(uint16_t port);
 class Socket
 {
   public:
-    Socket();
+    Socket() = default;
+
+    Socket(const Socket &other) = delete;
+    Socket(Socket &&other) noexcept;
+
+    Socket &operator=(Socket other);
+
     ~Socket();
 
     bool bind();
@@ -25,9 +31,11 @@ class Socket
     uint16_t get_port();
 
   private:
-    int socket_fd;
-    uint16_t port;
+    int socket_fd = -1;
+    uint16_t port = 0;
 
-    void reset_port();
+    void reset() noexcept;
+
+    void swap(Socket &other) noexcept;
 };
 }; // namespace UDP

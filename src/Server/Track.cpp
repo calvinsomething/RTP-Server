@@ -1,8 +1,6 @@
 #include "Track.h"
 
 #include <cstdint>
-#include <iostream>
-#include <syncstream>
 
 #include "Exception.h"
 #include "RTPPacket.h"
@@ -59,7 +57,6 @@ Track::Track(Track &&other) : transport(std::move(other.transport)), stream(std:
     is_video = other.is_video;
     sequence_number = other.sequence_number;
     ssrc = other.ssrc;
-    npt_offset = other.npt_offset;
 
     other.control_id = "";
 
@@ -113,7 +110,7 @@ void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_tim
             throw Exception("Failed to read packet from stream.");
         }
 
-        tracks[packet.stream_index].queue_packet(packet);
+        tracks[packet.stream_index].packet_queue.emplace(std::move(packet));
 
         play_times[packet.stream_index] = packet.timestamp;
 
@@ -132,11 +129,6 @@ void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_tim
     play_time.store(pt);
 }
 
-void Track::queue_packet(Stream::Packet &packet)
-{
-    packet_queue.emplace(std::move(packet));
-}
-
 void Track::send_frames(size_t session_generation)
 {
     while (!packet_queue.empty())
@@ -153,9 +145,9 @@ void Track::send_frames(size_t session_generation)
                 RTPPacket packet(ssrc, initial_timestamp + frame.timestamp, bytes_to_send, data, offset,
                                  sequence_number++, is_video);
 
-                transport.send(packet.data, packet.length);
+                transport.send(packet.data, packet.size);
 
-                offset += packet.get_bytes_written();
+                offset += packet.payload_size;
             }
 
             play_time = stream.sample_rate_to_npt(frame.timestamp);
@@ -191,7 +183,9 @@ void Track::set_play_range(std::pair<NPT, NPT> play_range)
 
 float Track::set_play_time(float npt)
 {
-    play_time.store(npt - npt_offset);
+    stream.seek(stream.npt_to_sample_rate(npt));
+
+    play_time.store(npt);
 
     return play_time;
 }

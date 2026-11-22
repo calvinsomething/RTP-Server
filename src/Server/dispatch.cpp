@@ -1,8 +1,6 @@
 #include "dispatch.h"
 
-#include <iostream>
 #include <optional>
-#include <syncstream>
 
 #include "Exception.h"
 #include "RTSPRequest.h"
@@ -119,7 +117,6 @@ RTSPResponse handle_describe(const RTSPRequest &request)
 
 RTSPResponse handle_setup(const RTSPRequest &request)
 {
-    std::osyncstream(std::cout) << "HANDLE_SETUP\n";
     RTSPResponse response;
 
     auto url_parts = util::split(get_endpoint_from_url(request.get_url()), '/');
@@ -198,7 +195,6 @@ RTSPResponse handle_play(const RTSPRequest &request)
 {
     RTSPResponse response;
 
-    std::osyncstream(std::cout) << "HANDLE_PLAY: " << request.get_url() << "\n";
     std::string session_id = request.get_header("session");
 
     std::shared_ptr<Session> session = Session::get(session_id);

@@ -61,15 +61,27 @@ RTPTransport::RTPTransport(sockaddr_in6 client_addr, std::string_view request_he
         throw Exception("Missing transport delivery option: unicast");
     }
 
+    if (!client_ports.first)
+    {
+        throw Exception("Missing transport delivery option: client_port");
+    }
+
     bind();
 
+    client_addr.sin6_port = htons(client_ports.first);
+
     rtp_socket.connect(client_addr);
+
+    // if (client_ports.second)
+    // {
+    // 	rtcp_socket.connect(client_addr);
+    // }
 }
 
 void RTPTransport::bind()
 {
     std::set<uint16_t> attempted_ports;
-    while (!rtp_socket.bind() || (client_ports.second && !rtcp_socket.bind(rtp_socket.get_port() + 1)))
+    while (!rtp_socket.bind()) // || (client_ports.second && !rtcp_socket.bind(rtp_socket.get_port() + 1)))
     {
         uint16_t rtp_port = rtp_socket.get_port();
 

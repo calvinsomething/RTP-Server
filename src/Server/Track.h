@@ -24,8 +24,6 @@ class Track
 
     void send_frames(size_t session_generation);
 
-    void queue_packet(Stream::Packet &packet);
-
     float get_play_time();
     float set_play_time(float npt);
     float set_play_range_end(float npt);
@@ -41,7 +39,6 @@ class Track
     bool is_video = 0;
     uint16_t sequence_number = 0, initial_timestamp;
     uint32_t ssrc = 0;
-    float npt_offset = 0;
 
     static RNG<uint32_t> rng;
 

@@ -87,8 +87,8 @@ void Session::Group::watch_streams()
                 {
                     (*s)->tick();
                 }
-                else if (s->use_count() == 1) // use_count is not thread safe; however, if we do not make shared_ptr
-                                              // copies after Session::is_active is false, this should be okay
+                else if (s->use_count() == 1) // use_count is not thread safe, however if we do not make shared_ptr
+                                              // copies after Session::is_active becomes false, this should be okay
                 {
                     to_remove.push(s);
                 }
@@ -96,7 +96,6 @@ void Session::Group::watch_streams()
 
             while (!to_remove.empty())
             {
-                std::osyncstream(std::cout) << "removing stream\n";
                 sessions.erase(to_remove.front());
                 to_remove.pop();
             }
@@ -226,8 +225,6 @@ Session::PlayResult Session::play_impl(std::pair<NPT, NPT> play_range)
         info.control_id = t.get_control_id();
         info.timestamp = t.get_timestamp();
         info.sequence_number = t.get_sequence_number() + 1;
-
-        std::osyncstream(std::cout) << "CONTROL_ID = " << info.control_id << "\n";
 
         result.rtp_info.push_back(info);
     }
