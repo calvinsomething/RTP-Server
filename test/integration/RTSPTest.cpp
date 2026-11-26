@@ -136,6 +136,8 @@ std::string RTSPTest::make_request(const char *message, size_t message_length)
     int n = receive(buffer.data(), buffer.size());
     HANDLE_INT_RESULT(n);
 
+    buffer.resize(n);
+
     return buffer;
 }
 
@@ -156,7 +158,7 @@ int RTSPTest::bind_udp_socket(short port)
 
 std::string RTSPTest::receive_udp(int fd)
 {
-    std::string b(4096, 0);
+    std::string b(2048, 0); // MTU should be ~1500
 
     std::cout << "receive_udp\n";
 

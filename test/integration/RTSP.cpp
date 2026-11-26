@@ -69,20 +69,21 @@ TEST_F(RTSPTest, SetupRequest)
 
 TEST_F(RTSPTest, PlayNonAggregateRequest)
 {
-    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
+    std::string setup_response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
+
+    std::string session_id = get_session_id(setup_response);
+
+    std::string setup_2_message =
+        build_control_message(session_id, setup_test_message_fmt, sizeof(setup_test_message_fmt));
+
+    make_request(setup_2_message.data(), setup_2_message.size());
 
     std::string play_message =
-        build_control_message(response, play_test_message_non_aggr_fmt, sizeof(play_test_message_non_aggr_fmt));
+        build_control_message(session_id, play_test_message_non_aggr_fmt, sizeof(play_test_message_non_aggr_fmt));
 
-    HANDLE_INT_RESULT(send(get_fd(), play_message.data(), play_message.size(), 0));
+    std::string play_response = make_request(play_message.data(), play_message.size());
 
-    response.replace(0, response.size(), response.size(), 0);
-
-    int n = receive(response.data(), response.size());
-    HANDLE_INT_RESULT(n);
-
-    response.resize(n);
-    ASSERT_EQ(response, "RTSP/1.0 460 Only Aggregate Operation Allowed\n\n");
+    ASSERT_EQ(play_response, "RTSP/1.0 460 Only Aggregate Operation Allowed\n\n");
 }
 
 TEST_F(RTSPTest, PlayRequest)
@@ -116,19 +117,17 @@ TEST_F(RTSPTest, PlayRequest)
 
 TEST_F(RTSPTest, PauseRequest)
 {
-    std::string response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
+    std::string setup_response = make_request(setup_test_message, sizeof(setup_test_message) - 1);
 
-    std::string pause_message = build_control_message(response, pause_test_message_fmt, sizeof(pause_test_message_fmt));
+    std::string session_id = get_session_id(setup_response);
 
-    HANDLE_INT_RESULT(send(get_fd(), pause_message.data(), pause_message.size(), 0));
+    std::string pause_message =
+        build_control_message(session_id, pause_test_message_fmt, sizeof(pause_test_message_fmt));
 
-    response.replace(0, response.size(), response.size(), 0);
-
-    int n = receive(response.data(), response.size());
-    HANDLE_INT_RESULT(n);
+    std::string pause_response = make_request(pause_message.data(), pause_message.size());
 
     for (auto p : pause_test_response_parts)
     {
-        ASSERT_NE(response.find(p), std::string::npos);
+        ASSERT_NE(pause_response.find(p), std::string::npos);
     }
 }

@@ -74,7 +74,7 @@ inline const char *setup_test_response_parts[] = {
     "CSeq: 302\n",
     "Date: ",
     "Session: ",
-    "Transport: RTP/AVP;unicast;client_port=4588-4589;server_port=5004-5005\n",
+    "Transport: RTP/AVP;unicast;client_port=4588-4589;server_port=5004\n",
 };
 
 // TODO replace with regexp?
