@@ -199,17 +199,36 @@ void Server::serve()
                     continue;
                 }
 
+                std::osyncstream(std::cout) << "Msg:\n" << b << "\n";
+
                 c->second.append_to_message(b, n);
 
                 auto &request = c->second.get_request();
 
                 if (request.ready())
                 {
-                    RTSPResponse response = dispatch(request);
+                    try
+                    {
+                        RTSPResponse response = dispatch(request);
 
-                    HANDLE_INT_RESULT(send(incoming.data.fd, response.get_data(), response.get_length(), 0));
+                        std::osyncstream(std::cout) << "Resp:\n" << response.get_data() << "\n";
 
-                    c->second.clear_message();
+                        HANDLE_INT_RESULT(send(incoming.data.fd, response.get_data(), response.get_length(), 0));
+
+                        c->second.clear_message();
+                    }
+                    catch (std::exception &e)
+                    {
+                        std::osyncstream(std::cout) << e.what() << std::endl;
+
+                        RTSPResponse response;
+                        response.set_status(RTSPResponse::StatusCode::InternalServerError);
+                    }
+                    catch (...)
+                    {
+                        RTSPResponse response;
+                        response.set_status(RTSPResponse::StatusCode::InternalServerError);
+                    }
                 }
 
                 // re-arm FD

@@ -2,6 +2,7 @@
 
 #include <ctime>
 #include <iomanip>
+#include <iostream>
 
 namespace util
 {
@@ -99,6 +100,60 @@ size_t find_nth_of(std::string_view s, char c, size_t n)
     }
 
     return remaining ? std::string::npos : i;
+}
+
+void replace_all(std::string &str, std::string_view prev, std::string_view next)
+{
+    std::vector<size_t> indices;
+    indices.reserve(32);
+
+    size_t i = 0;
+    while ((i = str.find(prev, i)) != std::string::npos)
+    {
+        indices.push_back(i);
+        i += prev.size();
+    }
+
+    int diff = next.size() - prev.size();
+    if (diff)
+    {
+        size_t n = str.size();
+
+        int diff_acc = diff * indices.size();
+        size_t size = n + diff_acc;
+
+        if (diff > 0)
+        {
+            str.resize(size);
+        }
+
+        for (int j = indices.size() - 1; j >= 0; --j)
+        {
+            char *src = str.data() + indices[j] + prev.size();
+
+            char *dst = src + diff_acc;
+
+            n -= indices[j] + prev.size();
+
+            std::memmove(dst, src, n);
+
+            n = indices[j];
+
+            diff_acc -= diff;
+
+            indices[j] += diff_acc;
+        }
+
+        if (diff < 0)
+        {
+            str.resize(size);
+        }
+    }
+
+    for (size_t i : indices)
+    {
+        str.replace(i, next.size(), next);
+    }
 }
 
 }; // namespace util

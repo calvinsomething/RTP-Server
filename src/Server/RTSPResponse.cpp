@@ -1,5 +1,6 @@
 #include "RTSPResponse.h"
 #include "Exception.h"
+#include "util/misc.h"
 
 // Response    =     Status-Line         ; Section 7.1
 //                  *(    general-header      ; Section 5
@@ -8,12 +9,8 @@
 //                        CRLF
 //                        [ message-body ]    ; Section 4.3
 
-// TODO remove
-RTSPResponse::RTSPResponse(const std::string &method)
-{
-    buffer = method;
-}
-
+// marshal should only be called once, when the response is ready to be sent.
+// RTSPResponse::body will be modified in place, updating line endings.
 void RTSPResponse::marshal()
 {
     buffer.clear();
@@ -22,14 +19,16 @@ void RTSPResponse::marshal()
 
     buffer.append("RTSP/1.0 ");
     buffer.append(status);
-    buffer.push_back('\n');
+    buffer.append("\r\n");
 
     for (auto &h : headers)
     {
         buffer.append(h.first + ": " + h.second);
-        buffer.push_back('\n');
+        buffer.append("\r\n");
     }
-    buffer.push_back('\n');
+    buffer.append("\r\n");
+
+    util::replace_all(body, "\n", "\r\n");
 
     buffer.append(body);
 }
@@ -59,6 +58,7 @@ std::string_view RTSPResponse::get_status_string(StatusCode sc)
         {StatusCode::InvalidRange, "457 Invalid Range"},
         {StatusCode::AggregateOperationNotAllowed, "459 Aggregate Operation Not Allowed"},
         {StatusCode::OnlyAggregateOperationAllowed, "460 Only Aggregate Operation Allowed"},
+        {StatusCode::InternalServerError, "500 Internal Server Error"},
     };
 
     auto s = status_strings.find(sc);

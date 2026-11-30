@@ -40,3 +40,21 @@ TEST(UtilTest, format_npt_hhmmss)
 
     ASSERT_EQ(npt.hhmmss(), "1:35:11");
 }
+
+TEST(ReplaceAllTest, next_longer_than_prev)
+{
+    std::string str = "Test str where str is replaced with another value.";
+
+    util::replace_all(str, "str", "string");
+
+    ASSERT_EQ(str, "Test string where string is replaced with another value.");
+}
+
+TEST(ReplaceAllTest, next_shorter_than_prev)
+{
+    std::string str = "Test string where string is replaced with another value.";
+
+    util::replace_all(str, "string", "str");
+
+    ASSERT_EQ(str, "Test str where str is replaced with another value.");
+}

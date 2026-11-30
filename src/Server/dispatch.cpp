@@ -1,6 +1,8 @@
 #include "dispatch.h"
 
+#include <iostream>
 #include <optional>
+#include <syncstream>
 
 #include "Exception.h"
 #include "RTSPRequest.h"
@@ -72,45 +74,93 @@ std::string_view get_endpoint_from_url(std::string_view url)
     return "";
 }
 
+struct MediaTarget
+{
+    std::string_view presentation_name, control_id;
+
+    Media *media;
+};
+
+MediaTarget get_media_target(std::string_view url, bool infer_control_id)
+{
+    MediaTarget mt = {};
+
+    std::string_view endpoint = get_endpoint_from_url(url);
+    if (!endpoint.empty())
+    {
+        auto parts = util::split(endpoint, '/');
+        if (parts.size())
+        {
+            mt.presentation_name = parts[0];
+
+            auto media = Media::by_basename.find(mt.presentation_name);
+            if (media == Media::by_basename.end())
+            {
+                return {};
+            }
+
+            mt.media = media->second;
+
+            if (parts.size() > 1)
+            {
+                mt.control_id = parts[1];
+
+                auto stream_type = mt.media->stream_type_by_control_id.find(
+                    std::string(mt.control_id)); // TODO check if std::string_view map works
+                if (stream_type == mt.media->stream_type_by_control_id.end())
+                {
+                    return {};
+                }
+            }
+
+            if (mt.media->stream_type_by_control_id.size() == 1)
+            {
+                if (infer_control_id)
+                {
+                    auto it = mt.media->stream_type_by_control_id.begin();
+
+                    mt.control_id = it->first;
+                }
+                else if (!mt.control_id.empty())
+                {
+                    mt.control_id = "";
+                }
+            }
+        }
+    }
+
+    return mt;
+}
+
 namespace Dispatch
 {
 RTSPResponse handle_describe(const RTSPRequest &request)
 {
     RTSPResponse response;
+    response.set_header("CSeq", request.get_header("cseq"));
 
-    std::string_view endpoint = get_endpoint_from_url(request.get_url());
+    MediaTarget mt = get_media_target(request.get_url(), true);
 
-    if (!endpoint.empty())
-    {
-        auto media = Media::by_basename.find(endpoint);
-        if (media != Media::by_basename.end())
-        {
-            if (request.get_header("accept").find("application/sdp") == std::string::npos)
-            {
-                response.set_status(RTSPResponse::StatusCode::NotAcceptable);
-            }
-
-            response.body = media->second->sdp;
-
-            response.set_header("CSeq", request.get_header("cseq"));
-
-            response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
-
-            response.set_header("Content-Type", "application/sdp");
-
-            response.set_header("Content-Length", util::int_to_string(response.body.size()));
-
-            response.set_status(RTSPResponse::StatusCode::OK);
-        }
-        else
-        {
-            response.set_status(RTSPResponse::StatusCode::NotFound);
-        }
-    }
-    else
+    if (!mt.media || !mt.control_id.empty())
     {
         response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
     }
+
+    if (request.get_header("accept").find("application/sdp") == std::string::npos)
+    {
+        response.set_status(RTSPResponse::StatusCode::NotAcceptable);
+    }
+
+    response.body = mt.media->sdp;
+
+    response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
+
+    response.set_header("Content-Type", "application/sdp");
+
+    response.set_header("Content-Length", util::int_to_string(response.body.size()));
+
+    response.set_status(RTSPResponse::StatusCode::OK);
 
     return response;
 }
@@ -118,60 +168,63 @@ RTSPResponse handle_describe(const RTSPRequest &request)
 RTSPResponse handle_setup(const RTSPRequest &request)
 {
     RTSPResponse response;
+    response.set_header("CSeq", request.get_header("cseq"));
 
-    auto url_parts = util::split(get_endpoint_from_url(request.get_url()), '/');
-    if (url_parts.size() == 2)
+    MediaTarget mt = get_media_target(request.get_url(), true);
+
+    if (mt.media)
     {
-        std::string session_id = request.get_header("session");
-
-        std::shared_ptr<Session> session = session_id.empty() ? Session::get() : Session::get(session_id);
-
-        Track *track = 0;
-        std::optional<Exception> first_exception;
-
-        std::string transport_string = request.get_header("transport");
-
-        // Try all transport header values before throwing exception
-        for (std::string_view transport_value : util::split(transport_string, ','))
+        if (mt.control_id.empty())
         {
-            try
-            {
-                track = &session->emplace_track(request.client_addr, std::string(url_parts[0]),
-                                                std::string(url_parts[1]), transport_value);
-                break;
-            }
-            catch (Exception &e)
-            {
-                if (!first_exception.has_value())
-                {
-                    first_exception.emplace(e);
-                }
-            }
+            response.set_status(RTSPResponse::StatusCode::AggregateOperationNotAllowed);
+            return response;
         }
-
-        if (!track)
-        {
-            throw first_exception.value();
-        }
-
-        response.set_header("CSeq", request.get_header("cseq"));
-
-        response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
-
-        response.set_header("Session", session->get_id());
-
-        response.set_header("Transport", track->transport.get_string());
-
-        response.set_status(RTSPResponse::StatusCode::OK);
-    }
-    else if (url_parts.size() == 1)
-    {
-        response.set_status(RTSPResponse::StatusCode::AggregateOperationNotAllowed);
     }
     else
     {
         response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
     }
+
+    std::string session_id = request.get_header("session");
+
+    std::shared_ptr<Session> session = session_id.empty() ? Session::get() : Session::get(session_id);
+
+    Track *track = 0;
+    std::optional<Exception> first_exception;
+
+    std::string transport_string = request.get_header("transport");
+
+    // Try all transport header values before throwing exception
+    for (std::string_view transport_value : util::split(transport_string, ','))
+    {
+        try
+        {
+            track = &session->emplace_track(request.client_addr, std::string(mt.presentation_name),
+                                            std::string(mt.control_id), transport_value);
+            break;
+        }
+        catch (Exception &e)
+        {
+            if (!first_exception.has_value())
+            {
+                first_exception.emplace(e);
+            }
+        }
+    }
+
+    if (!track)
+    {
+        throw first_exception.value();
+    }
+
+    response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
+
+    response.set_header("Session", session->get_id());
+
+    response.set_header("Transport", track->transport.get_string());
+
+    response.set_status(RTSPResponse::StatusCode::OK);
 
     return response;
 }
@@ -179,9 +232,34 @@ RTSPResponse handle_setup(const RTSPRequest &request)
 RTSPResponse handle_options(const RTSPRequest &request)
 {
     RTSPResponse response;
-
     response.set_header("CSeq", request.get_header("cseq"));
-    response.set_header("Public", "DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE");
+
+    MediaTarget mt = get_media_target(request.get_url(), true);
+
+    if (!mt.media)
+    {
+        response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
+    }
+
+    // aggregate options: "DESCRIBE, TEARDOWN, PLAY, PAUSE" + "SETUP" only if presentation has 1 stream
+    // non-aggregate options: "SETUP"
+    if (!mt.control_id.empty())
+    {
+        if (util::find_nth_of(request.get_url(), '/', 4) != std::string::npos)
+        {
+            // if control_id was specified
+            response.set_header("Public", "SETUP");
+        }
+        else
+        {
+            response.set_header("Public", "DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE");
+        }
+    }
+    else
+    {
+        response.set_header("Public", "DESCRIBE, TEARDOWN, PLAY, PAUSE");
+    }
 
     response.set_status(RTSPResponse::StatusCode::OK);
 
@@ -194,6 +272,7 @@ RTSPResponse handle_options(const RTSPRequest &request)
 RTSPResponse handle_play(const RTSPRequest &request)
 {
     RTSPResponse response;
+    response.set_header("CSeq", request.get_header("cseq"));
 
     std::string session_id = request.get_header("session");
 
@@ -201,41 +280,22 @@ RTSPResponse handle_play(const RTSPRequest &request)
 
     std::string range = request.get_header("range");
 
-    std::string_view endpoint = get_endpoint_from_url(request.get_url());
-    if (endpoint.empty())
+    MediaTarget mt = get_media_target(request.get_url(), false);
+
+    if (mt.media)
+    {
+        if (!mt.control_id.empty())
+        {
+            response.set_status(RTSPResponse::StatusCode::OnlyAggregateOperationAllowed);
+            return response;
+        }
+    }
+    else
     {
         response.set_status(RTSPResponse::StatusCode::NotFound);
         return response;
     }
 
-    std::string_view basename;
-    bool non_aggregate = 0;
-    {
-        size_t slash_pos = endpoint.find('/');
-        if (slash_pos != std::string::npos)
-        {
-            basename = endpoint.substr(0, slash_pos);
-            non_aggregate = 1;
-        }
-        else
-        {
-            basename = endpoint;
-        }
-    }
-
-    auto media = Media::by_basename.find(basename);
-    if (media == Media::by_basename.end())
-    {
-        response.set_status(RTSPResponse::StatusCode::NotFound);
-        return response;
-    }
-    else if (non_aggregate)
-    {
-        response.set_status(RTSPResponse::StatusCode::OnlyAggregateOperationAllowed);
-        return response;
-    }
-
-    response.set_header("CSeq", request.get_header("cseq"));
     response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
 
     Session::PlayResult play_result;
@@ -302,15 +362,27 @@ RTSPResponse handle_pause(const RTSPRequest &request)
     // any currently pending PLAY requests, the error "457 Invalid Range" is
     // returned.
 
+    RTSPResponse response;
+    response.set_header("CSeq", request.get_header("cseq"));
+
+    MediaTarget mt = get_media_target(request.get_url(), false);
+
+    if (!mt.media)
+    {
+        response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
+    }
+    else if (!mt.control_id.empty())
+    {
+        response.set_status(RTSPResponse::StatusCode::OnlyAggregateOperationAllowed);
+        return response;
+    }
+
     std::string session_id = request.get_header("session");
 
     std::shared_ptr<Session> session = Session::get(session_id);
 
     session->pause();
-
-    RTSPResponse response;
-
-    response.set_header("CSeq", request.get_header("cseq"));
 
     response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
 
@@ -321,10 +393,21 @@ RTSPResponse handle_pause(const RTSPRequest &request)
 
 RTSPResponse handle_teardown(const RTSPRequest &request)
 {
+    RTSPResponse response;
+    response.set_header("CSeq", request.get_header("cseq"));
+
+    MediaTarget mt = get_media_target(request.get_url(), false);
+
+    if (!mt.media)
+    {
+        response.set_status(RTSPResponse::StatusCode::NotFound);
+        return response;
+    }
+
     std::shared_ptr<Session> session = Session::get(request.get_header("session"));
 
     session->teardown();
 
-    return RTSPResponse();
+    return response;
 }
 }; // namespace Dispatch

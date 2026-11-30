@@ -15,12 +15,13 @@ class RTSPResponse
         InvalidRange = 457,
         AggregateOperationNotAllowed = 459,
         OnlyAggregateOperationAllowed = 460,
+
+        InternalServerError = 500,
     };
 
     std::string body;
 
     RTSPResponse() = default;
-    RTSPResponse(const std::string &method);
 
     const char *get_data() const;
     size_t get_length() const;

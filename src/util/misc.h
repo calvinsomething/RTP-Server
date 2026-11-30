@@ -80,4 +80,6 @@ template <typename T, typename U> std::string join(std::initializer_list<T> part
 
 size_t find_nth_of(std::string_view, char, size_t);
 
+void replace_all(std::string &str, std::string_view prev, std::string_view next);
+
 }; // namespace util
