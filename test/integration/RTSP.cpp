@@ -83,7 +83,7 @@ TEST_F(RTSPTest, PlayNonAggregateRequest)
 
     std::string play_response = make_request(play_message.data(), play_message.size());
 
-    ASSERT_EQ(play_response, "RTSP/1.0 460 Only Aggregate Operation Allowed\n\n");
+    ASSERT_EQ(play_response, "RTSP/1.0 460 Only Aggregate Operation Allowed\r\nCSeq: 302\r\n\r\n");
 }
 
 TEST_F(RTSPTest, PlayRequest)

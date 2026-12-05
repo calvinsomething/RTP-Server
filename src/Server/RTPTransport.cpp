@@ -72,22 +72,28 @@ RTPTransport::RTPTransport(sockaddr_in6 client_addr, std::string_view request_he
 
     rtp_socket.connect(client_addr);
 
-    // if (client_ports.second)
-    // {
-    // 	rtcp_socket.connect(client_addr);
-    // }
+    int rtcp_port = client_ports.second;
+    if (!rtcp_port)
+    {
+        rtcp_port = client_ports.first + 1;
+    }
+
+    client_addr.sin6_port = htons(rtcp_port);
+
+    rtcp_socket.connect(client_addr);
 }
 
 void RTPTransport::bind()
 {
     std::set<uint16_t> attempted_ports;
-    while (!rtp_socket.bind()) // || (client_ports.second && !rtcp_socket.bind(rtp_socket.get_port() + 1)))
+
+    while (!rtp_socket.bind() || !rtcp_socket.bind(rtp_socket.get_port() + 1))
     {
         uint16_t rtp_port = rtp_socket.get_port();
 
-        if (attempted_ports.contains(rtp_port))
+        if (attempted_ports.contains(rtp_port)) // failed to bind on any available port
         {
-            throw Exception("Failed to bind UDP sockets.");
+            throw Exception("Failed to bind RTP/RTCP socket pair.");
         }
 
         attempted_ports.insert(rtp_port);

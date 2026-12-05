@@ -102,7 +102,7 @@ std::string RTSPTest::get_session_id(const std::string &response)
 
     session_index += sizeof("Session: ") - 1;
 
-    size_t session_end = response.find('\n', session_index);
+    size_t session_end = response.find("\r\n", session_index);
 
     if (session_end == std::string::npos)
     {

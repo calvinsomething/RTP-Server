@@ -199,7 +199,7 @@ void Server::serve()
                     continue;
                 }
 
-                std::osyncstream(std::cout) << "Msg:\n" << b << "\n";
+                std::osyncstream(std::cout) << "Msg:\n" << b;
 
                 c->second.append_to_message(b, n);
 
@@ -211,7 +211,7 @@ void Server::serve()
                     {
                         RTSPResponse response = dispatch(request);
 
-                        std::osyncstream(std::cout) << "Resp:\n" << response.get_data() << "\n";
+                        std::osyncstream(std::cout) << "Resp:\n" << response.get_data();
 
                         HANDLE_INT_RESULT(send(incoming.data.fd, response.get_data(), response.get_length(), 0));
 

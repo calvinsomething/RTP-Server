@@ -28,9 +28,12 @@ void RTSPResponse::marshal()
     }
     buffer.append("\r\n");
 
-    util::replace_all(body, "\n", "\r\n");
-
-    buffer.append(body);
+    if (!body.empty())
+    {
+        util::replace_all(body, "\n", "\r\n");
+        buffer.append(body);
+        buffer.append("\r\n\r\n");
+    }
 }
 
 const char *RTSPResponse::get_data() const

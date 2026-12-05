@@ -194,6 +194,10 @@ RTSPResponse handle_setup(const RTSPRequest &request)
     std::optional<Exception> first_exception;
 
     std::string transport_string = request.get_header("transport");
+    if (transport_string.empty())
+    {
+        throw Exception("Missing transport header.");
+    }
 
     // Try all transport header values before throwing exception
     for (std::string_view transport_value : util::split(transport_string, ','))
