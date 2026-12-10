@@ -26,6 +26,8 @@ class RTSPResponse
     const char *get_data() const;
     size_t get_length() const;
 
+    size_t get_content_length();
+
     void set_header(const std::string &key, const std::string &value);
     void append_header(const std::string &key, const std::string &value);
 

@@ -33,7 +33,7 @@ inline const char setup_test_message_2[] = "SETUP rtsp://example.com/sample/stre
 inline const char play_test_message_fmt[] = "PLAY rtsp://example.com/sample RTSP/1.0\r\n"
                                             "CSeq: 302\r\n"
                                             "Session: %s\r\n"
-                                            "Range: npt=10-15\r\n\r\n";
+                                            "Range: npt=0-\r\n\r\n";
 
 inline const char play_test_message_non_aggr_fmt[] = "PLAY rtsp://example.com/sample/streamid=0 RTSP/1.0\r\n"
                                                      "CSeq: 302\r\n"
@@ -48,7 +48,7 @@ inline const char pause_test_message_fmt[] = "PAUSE rtsp://example.com/sample RT
 inline const char *options_test_response_parts[] = {
     "RTSP/1.0 200 OK\r\n",
     "CSeq: 2\r\n",
-    "Public: DESCRIBE, TEARDOWN, PLAY, PAUSE\r\n",
+    "Public: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE\r\n",
 };
 
 inline const char *describe_test_response_parts[] = {
@@ -71,7 +71,7 @@ inline const char *describe_test_response_parts[] = {
     "b=AS:128\r\n",
     "a=rtpmap:97 MPEG4-GENERIC/48000/2\r\n",
     "a=fmtp:97 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; config=119056E500\r\n",
-    "a=control:streamid=1\r\n",
+    "a=control:streamid=1\r\n\r\n",
 };
 
 inline const char *setup_test_response_parts[] = {
@@ -86,7 +86,7 @@ inline const char *play_test_response_parts[] = {
     "RTSP/1.0 200 OK\r\n",
     "CSeq: 302\r\n",
     "Date: ",
-    "Range: npt=10-15\r\n",
+    "Range: npt=0-\r\n",
     "RTP-Info: url=rtsp://example.com/sample/streamid=0;seq=",
     ";rtptime:",
     "url=rtsp://example.com/sample/streamid=0;seq=",

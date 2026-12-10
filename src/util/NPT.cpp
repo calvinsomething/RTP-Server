@@ -18,7 +18,7 @@
 // npt-mm       =   1*2DIGIT    ; 0-59
 // npt-ss       =   1*2DIGIT    ; 0-59
 
-std::pair<float, float> NPT::parse_range_header(std::string header_value)
+std::pair<NPT, NPT> NPT::parse_range_header(std::string header_value)
 {
     size_t npt_index = header_value.find("npt=");
 
@@ -31,30 +31,51 @@ std::pair<float, float> NPT::parse_range_header(std::string header_value)
 
     auto parts = util::split(range_str, '-');
 
-    if (!parts.size())
+    if (parts.size() != 2)
     {
         return {};
     }
 
-    std::pair<float, float> range;
+    NPT range[2] = {};
 
-    auto result = std::from_chars(parts[0].cbegin(), parts[0].cend(), range.first);
-    THROW_IF_FALSE((result.ec == std::errc{}), parts[0]);
-
-    if (parts.size() > 1)
+    for (size_t i = 0; i < 2; ++i)
     {
-        result = std::from_chars(parts[1].cbegin(), parts[1].cend(), range.second);
-        THROW_IF_FALSE((result.ec == std::errc{}), parts[1]);
+        if (!parts[i].empty())
+        {
+            auto result = std::from_chars(parts[i].cbegin(), parts[i].cend(), range[i].t);
+            THROW_IF_FALSE((result.ec == std::errc{}), parts[i]);
+        }
     }
 
-    return range;
+    return {range[0], range[1]};
 }
 
-NPT::NPT(float t) : t(t)
+std::string NPT::format_range(const std::pair<NPT, NPT> &range)
+{
+    std::string formatted;
+    formatted.reserve(64);
+
+    formatted += std::string("npt=");
+    if (range.first)
+    {
+        formatted += range.first.sec();
+    }
+
+    formatted += '-';
+
+    if (range.second)
+    {
+        formatted += range.second.sec();
+    }
+
+    return formatted;
+}
+
+NPT::NPT() : t(-1)
 {
 }
 
-NPT::~NPT()
+NPT::NPT(float t) : t(t)
 {
 }
 
@@ -63,12 +84,12 @@ float NPT::get_time() const
     return t;
 }
 
-bool NPT::is_empty()
+bool NPT::is_empty() const
 {
     return t < 0;
 }
 
-NPT::operator bool()
+NPT::operator bool() const
 {
     return !is_empty();
 }

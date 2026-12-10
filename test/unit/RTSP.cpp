@@ -51,5 +51,21 @@ TEST(CreateSDPTest, CreateSDP)
     s.load(MEDIA_DIRECTORY "/sample.mp4", Stream::MediaType::AVMEDIA_TYPE_VIDEO);
 
     std::string sdp = s.get_sdp();
-    std::cout << sdp;
+
+    ASSERT_EQ(sdp, R"(v=0
+o=- 0 0 IN IP4 127.0.0.1
+s=No Name
+t=0 0
+a=tool:libavformat 58.76.100
+m=video 0 RTP/AVP 96
+b=AS:6650
+a=rtpmap:96 H264/90000
+a=fmtp:96 packetization-mode=1; sprop-parameter-sets=Z2QAKqzZQHgCJ+WEAAADAAQAAAMB4Dxgxlg=,aOvhcsiw; profile-level-id=64002A
+a=control:streamid=0
+m=audio 0 RTP/AVP 97
+b=AS:128
+a=rtpmap:97 MPEG4-GENERIC/48000/2
+a=fmtp:97 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; config=119056E500
+a=control:streamid=1
+)");
 }

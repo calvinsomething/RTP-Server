@@ -14,10 +14,6 @@ Media all_media[] = {
     MEDIA(sample, mp4),
 };
 
-// TODO
-// probably need a "a=control:<presentation_url>" before the first "m=..." to let the client know the aggregate control
-// endpoint "m=video 0 RTP/AVP 96" the 0 means a closed port, should be replaced with a non-zero (9 means ignore this
-// port number)
 class SDP_Loader
 {
   public:
@@ -32,7 +28,7 @@ class SDP_Loader
 
             Media::by_basename[m.basename] = &m;
 
-            map_streams_to_control_ids(m);
+            fix_sdp_and_map_streams_to_control_ids(m);
         }
     }
 
@@ -42,32 +38,65 @@ class SDP_Loader
         {"audio", Stream::MediaType::AVMEDIA_TYPE_AUDIO},
     };
 
-    void map_streams_to_control_ids(Media &m)
+    void fix_sdp_and_map_streams_to_control_ids(Media &m)
     {
-        std::istringstream ss(m.sdp);
+        std::string sdp(m.sdp);
 
-        constexpr size_t buffer_len = 128;
-        std::string buffer(buffer_len, 0), media_type;
+        m.sdp.clear();
+        m.sdp.reserve(sdp.size() + 128);
+
+        std::istringstream ss(sdp);
+
+        std::string buffer(128, 0), media_type;
+
+        bool aggregate_control_id_seen = 0;
 
         while (ss.getline(buffer.data(), buffer.size()) && buffer[0])
         {
+            size_t n = strlen(buffer.data());
+
             if (!buffer.compare(0, 2, "m="))
             {
+                if (!aggregate_control_id_seen)
+                {
+                    m.sdp.append("a=control:*\n");
+
+                    aggregate_control_id_seen = 1;
+                }
+
                 media_type = buffer.substr(2, 5);
+            }
+            else if (!buffer.compare(0, 2, "t="))
+            {
+                m.sdp.append("c=IN IP4 127.0.0.1\n");
             }
             else if (!buffer.compare(0, 10, "a=control:"))
             {
-                std::string control_id = buffer.substr(10, strlen(buffer.begin().base() + 10));
+                std::string control_id = buffer.substr(10, n - 10);
 
-                auto mt = media_types.find(media_type);
-                if (mt != media_types.end())
+                if (control_id.empty() && control_id[0] == '*')
                 {
-                    m.stream_type_by_control_id[control_id] = mt->second;
+                    aggregate_control_id_seen = 1;
+                }
+                else
+                {
+                    auto mt = media_types.find(media_type);
+                    if (mt != media_types.end())
+                    {
+                        m.stream_type_by_control_id[control_id] = mt->second;
+                    }
                 }
             }
 
-            buffer.replace(0, buffer_len, buffer_len, 0);
+            m.sdp.append(buffer.data(), n);
+            m.sdp.push_back('\n');
+
+            buffer.replace(0, buffer.size(), buffer.size(), 0);
         }
+
+        m.sdp.push_back('\n');
+
+        m.sdp.shrink_to_fit();
     }
 };
 

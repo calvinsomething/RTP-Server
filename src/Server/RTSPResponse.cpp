@@ -32,7 +32,6 @@ void RTSPResponse::marshal()
     {
         util::replace_all(body, "\n", "\r\n");
         buffer.append(body);
-        buffer.append("\r\n\r\n");
     }
 }
 
@@ -44,6 +43,18 @@ const char *RTSPResponse::get_data() const
 size_t RTSPResponse::get_length() const
 {
     return buffer.size();
+}
+
+size_t RTSPResponse::get_content_length()
+{
+    size_t new_line_count = 0;
+
+    for (char c : body)
+    {
+        new_line_count += c == '\n';
+    }
+
+    return body.size() + new_line_count;
 }
 
 void RTSPResponse::set_header(const std::string &key, const std::string &value)

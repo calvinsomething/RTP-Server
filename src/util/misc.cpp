@@ -2,7 +2,6 @@
 
 #include <ctime>
 #include <iomanip>
-#include <iostream>
 
 namespace util
 {
@@ -21,7 +20,7 @@ std::vector<std::string_view> split(std::string_view str, char c)
 {
     std::vector<std::string_view> output;
 
-    for (size_t i = 0; i < str.size();)
+    for (size_t i = 0; i <= str.size();)
     {
         size_t j = str.find(c, i);
         if (j == std::string::npos)
@@ -102,6 +101,57 @@ size_t find_nth_of(std::string_view s, char c, size_t n)
     return remaining ? std::string::npos : i;
 }
 
+void accomodate_larger_substrings(std::string &str, std::vector<size_t> &indices, size_t substr_size, int diff)
+{
+    size_t n = str.size();
+
+    int diff_acc = diff * indices.size();
+    size_t size = n + diff_acc;
+
+    str.resize(size);
+
+    for (int j = indices.size() - 1; j >= 0; --j)
+    {
+        char *src = str.data() + indices[j] + substr_size;
+
+        char *dst = src + diff_acc;
+
+        n -= indices[j] + substr_size;
+
+        std::memmove(dst, src, n);
+
+        n = indices[j];
+
+        diff_acc -= diff;
+
+        indices[j] += diff_acc;
+    }
+}
+
+void accomodate_smaller_substrings(std::string &str, std::vector<size_t> &indices, size_t substr_size, int diff)
+{
+    int diff_acc = 0;
+
+    for (size_t i = 0; i < indices.size(); ++i)
+    {
+        size_t substr_end = indices[i] + substr_size;
+
+        char *src = str.data() + substr_end;
+
+        indices[i] += diff_acc;
+
+        diff_acc += diff;
+
+        char *dst = src + diff_acc;
+
+        size_t n = (indices.size() > i + 1 ? indices[i + 1] : str.size()) - substr_end;
+
+        std::memmove(dst, src, n);
+    }
+
+    str.resize(str.size() + diff_acc);
+}
+
 void replace_all(std::string &str, std::string_view prev, std::string_view next)
 {
     std::vector<size_t> indices;
@@ -115,39 +165,14 @@ void replace_all(std::string &str, std::string_view prev, std::string_view next)
     }
 
     int diff = next.size() - prev.size();
-    if (diff)
+
+    if (diff > 0)
     {
-        size_t n = str.size();
-
-        int diff_acc = diff * indices.size();
-        size_t size = n + diff_acc;
-
-        if (diff > 0)
-        {
-            str.resize(size);
-        }
-
-        for (int j = indices.size() - 1; j >= 0; --j)
-        {
-            char *src = str.data() + indices[j] + prev.size();
-
-            char *dst = src + diff_acc;
-
-            n -= indices[j] + prev.size();
-
-            std::memmove(dst, src, n);
-
-            n = indices[j];
-
-            diff_acc -= diff;
-
-            indices[j] += diff_acc;
-        }
-
-        if (diff < 0)
-        {
-            str.resize(size);
-        }
+        accomodate_larger_substrings(str, indices, prev.size(), diff);
+    }
+    else if (diff < 0)
+    {
+        accomodate_smaller_substrings(str, indices, prev.size(), diff);
     }
 
     for (size_t i : indices)

@@ -56,22 +56,9 @@ std::string Stream::get_sdp()
         throw Exception("Failed to create SDP");
     }
 
-    size_t n = strlen(buffer.data()), count = 0;
-    int start = -1;
+    buffer.resize(strlen(buffer.data()));
 
-    for (size_t i = 0; i <= n; ++i)
-    {
-        if (i == n || buffer[i] == '\r')
-        {
-            if (start != -1)
-            {
-                memmove(&buffer[start - count], &buffer[start + 1], i - start);
-                ++count;
-            }
-
-            start = i;
-        }
-    }
+    util::replace_all(buffer, "\r\n", "\n");
 
     return buffer;
 }

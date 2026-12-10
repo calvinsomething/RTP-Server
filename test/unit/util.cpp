@@ -25,6 +25,22 @@ TEST(UtilTest, split)
     {
         ASSERT_EQ(parts[i], parts_eq[i]);
     }
+
+    parts = util::split("", '-');
+    ASSERT_EQ(parts.size(), 1);
+    ASSERT_EQ(parts[0], "");
+
+    parts = util::split("-", '-');
+    ASSERT_EQ(parts.size(), 2);
+    ASSERT_EQ(parts[0], "");
+    ASSERT_EQ(parts[1], "");
+
+    parts = util::split("---", '-');
+    ASSERT_EQ(parts.size(), 4);
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        ASSERT_EQ(parts[i], "");
+    }
 }
 
 TEST(UtilTest, format_npt_sec)
@@ -41,20 +57,28 @@ TEST(UtilTest, format_npt_hhmmss)
     ASSERT_EQ(npt.hhmmss(), "1:35:11");
 }
 
+TEST(UtilTest, parse_range_header)
+{
+    auto [start, end] = NPT::parse_range_header("npt=0-");
+
+    ASSERT_EQ(start.sec(), "0");
+    ASSERT_FALSE(end);
+}
+
 TEST(ReplaceAllTest, next_longer_than_prev)
 {
-    std::string str = "Test str where str is replaced with another value.";
+    std::string str = "11010";
 
-    util::replace_all(str, "str", "string");
+    util::replace_all(str, "1", "23");
 
-    ASSERT_EQ(str, "Test string where string is replaced with another value.");
+    ASSERT_EQ(str, "23230230");
 }
 
 TEST(ReplaceAllTest, next_shorter_than_prev)
 {
-    std::string str = "Test string where string is replaced with another value.";
+    std::string str = "23230230";
 
-    util::replace_all(str, "string", "str");
+    util::replace_all(str, "23", "1");
 
-    ASSERT_EQ(str, "Test str where str is replaced with another value.");
+    ASSERT_EQ(str, "11010");
 }

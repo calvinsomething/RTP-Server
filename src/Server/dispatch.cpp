@@ -1,8 +1,6 @@
 #include "dispatch.h"
 
-#include <iostream>
 #include <optional>
-#include <syncstream>
 
 #include "Exception.h"
 #include "RTSPRequest.h"
@@ -152,13 +150,14 @@ RTSPResponse handle_describe(const RTSPRequest &request)
         response.set_status(RTSPResponse::StatusCode::NotAcceptable);
     }
 
-    response.body = mt.media->sdp;
+    response.body.clear();
+    response.body.append(mt.media->sdp);
 
     response.set_header("Date", util::get_date_string(std::chrono::system_clock::now()));
 
     response.set_header("Content-Type", "application/sdp");
 
-    response.set_header("Content-Length", util::int_to_string(response.body.size()));
+    response.set_header("Content-Length", util::int_to_string(response.get_content_length()));
 
     response.set_status(RTSPResponse::StatusCode::OK);
 
@@ -246,24 +245,26 @@ RTSPResponse handle_options(const RTSPRequest &request)
         return response;
     }
 
+    response.set_header("Public", "OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE");
+
     // aggregate options: "DESCRIBE, TEARDOWN, PLAY, PAUSE" + "SETUP" only if presentation has 1 stream
     // non-aggregate options: "SETUP"
-    if (!mt.control_id.empty())
-    {
-        if (util::find_nth_of(request.get_url(), '/', 4) != std::string::npos)
-        {
-            // if control_id was specified
-            response.set_header("Public", "SETUP");
-        }
-        else
-        {
-            response.set_header("Public", "DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE");
-        }
-    }
-    else
-    {
-        response.set_header("Public", "DESCRIBE, TEARDOWN, PLAY, PAUSE");
-    }
+    // if (!mt.control_id.empty())
+    // {
+    //     if (util::find_nth_of(request.get_url(), '/', 4) != std::string::npos)
+    //     {
+    //         // if control_id was specified
+    //         response.set_header("Public", "SETUP");
+    //     }
+    //     else
+    //     {
+    //         response.set_header("Public", "DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE");
+    //     }
+    // }
+    // else
+    // {
+    //     response.set_header("Public", "OPTIONS, DESCRIBE, TEARDOWN, PLAY, PAUSE");
+    // }
 
     response.set_status(RTSPResponse::StatusCode::OK);
 
@@ -320,20 +321,7 @@ RTSPResponse handle_play(const RTSPRequest &request)
         play_result = session->play(NPT::parse_range_header(range));
     }
 
-    {
-        std::string range;
-        range.reserve(64);
-
-        range += std::string("npt=") + play_result.play_range.first.sec();
-
-        if (play_result.play_range.second)
-        {
-            range += '-';
-            range += play_result.play_range.second.sec();
-        }
-
-        response.set_header("Range", range);
-    }
+    response.set_header("Range", NPT::format_range(play_result.play_range));
 
     std::string url = std::string("url=").append(request.get_url()) + '/';
 

@@ -1,5 +1,6 @@
 #include "RTSPTest.h"
 
+#include <syncstream>
 #include <sys/socket.h>
 
 #include <cstdio>
@@ -36,8 +37,11 @@ TEST_F(RTSPTest, SplitDescribeRequest)
     n = receive(b.data(), b.size());
     HANDLE_INT_RESULT(n);
 
+    std::cout << b;
+
     for (auto p : describe_test_response_parts)
     {
+        std::cout << "finding: " << p;
         ASSERT_NE(b.find(p), std::string::npos);
     }
 }
