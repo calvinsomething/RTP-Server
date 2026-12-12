@@ -1,6 +1,5 @@
 #include "RTSPTest.h"
 
-#include <syncstream>
 #include <sys/socket.h>
 
 #include <cstdio>

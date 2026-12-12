@@ -19,6 +19,11 @@ class NPT
     bool is_empty() const;
     operator bool() const;
 
+    explicit operator float() const;
+
+    bool operator<(const NPT &other) const;
+    bool operator<(float other) const;
+
   private:
     float t = 0;
 };

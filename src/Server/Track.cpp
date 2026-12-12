@@ -1,5 +1,6 @@
 #include "Track.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include "Exception.h"
@@ -49,6 +50,8 @@ Track::Track(sockaddr_in6 client_addr, const std::string &basename, const std::s
     ssrc = rng.get();
     sequence_number = rng.get();
     initial_timestamp = rng.get();
+
+    duration = stream.get_duration_sec();
 }
 
 Track::Track(Track &&other) : transport(std::move(other.transport)), stream(std::move(other.stream))
@@ -57,6 +60,7 @@ Track::Track(Track &&other) : transport(std::move(other.transport)), stream(std:
     is_video = other.is_video;
     sequence_number = other.sequence_number;
     ssrc = other.ssrc;
+    duration = other.duration;
 
     other.control_id = "";
 
@@ -77,7 +81,7 @@ std::string_view Track::get_id_from_uri(std::string_view uri)
     return std::string_view(uri.begin() + i + key_str.size(), uri.end());
 }
 
-void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_time, size_t session_generation)
+bool Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_time, size_t session_generation)
 {
     if (tracks.empty())
     {
@@ -90,10 +94,12 @@ void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_tim
         streams[i] = &tracks[i].stream;
     }
 
-    float pt = play_time.load(), cutoff = pt + frame_buffer_size_seconds, end = tracks[0].play_range_end.load();
+    float pt = play_time.load(), cutoff = pt + frame_buffer_size_seconds;
+    NPT end = std::min(tracks[0].play_range_end.load(), tracks[0].duration);
+
     if (end)
     {
-        cutoff = end < cutoff ? end : cutoff;
+        cutoff = end < cutoff ? static_cast<float>(end) : cutoff;
     }
 
     int64_t *play_times = static_cast<decltype(play_times)>(alloca(tracks.size() * sizeof(*play_times)));
@@ -107,6 +113,11 @@ void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_tim
         Stream::Packet packet = Stream::read_frame(streams, tracks.size(), session_generation);
         if (!packet)
         {
+            if (packet.eof)
+            {
+                return false;
+            }
+
             throw Exception("Failed to read packet from stream.");
         }
 
@@ -123,10 +134,12 @@ void Track::read_frames(std::vector<Track> &tracks, std::atomic<float> &play_tim
             }
         }
 
-        pt = tracks[packet.stream_index].stream.sample_rate_to_npt(packet.timestamp);
+        pt = tracks[packet.stream_index].stream.sample_rate_to_npt(packet.timestamp + packet.duration);
     }
 
     play_time.store(pt);
+
+    return true;
 }
 
 void Track::send_frames(size_t session_generation)
@@ -157,14 +170,9 @@ void Track::send_frames(size_t session_generation)
     }
 }
 
-float Track::get_play_time()
-{
-    return play_time;
-}
-
 uint32_t Track::get_timestamp()
 {
-    return initial_timestamp + stream.npt_to_sample_rate(play_time);
+    return initial_timestamp + stream.npt_to_sample_rate(play_time.load().get_time());
 }
 
 std::string_view Track::get_control_id()
@@ -181,18 +189,14 @@ void Track::set_play_range(std::pair<NPT, NPT> play_range)
 {
 }
 
-float Track::set_play_time(float npt)
+void Track::set_play_time(float npt)
 {
     stream.seek(stream.npt_to_sample_rate(npt));
 
     play_time.store(npt);
-
-    return play_time;
 }
 
-float Track::set_play_range_end(float npt)
+void Track::set_play_range_end(NPT npt)
 {
     play_range_end.store(npt);
-
-    return play_range_end;
 }

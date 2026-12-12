@@ -89,9 +89,24 @@ bool NPT::is_empty() const
     return t < 0;
 }
 
+NPT::operator float() const
+{
+    return t;
+}
+
 NPT::operator bool() const
 {
     return !is_empty();
+}
+
+bool NPT::operator<(const NPT &other) const
+{
+    return !is_empty() && (other.is_empty() || t < other.t);
+}
+
+bool NPT::operator<(float other) const
+{
+    return !is_empty() && t < other;
 }
 
 std::string NPT::sec() const

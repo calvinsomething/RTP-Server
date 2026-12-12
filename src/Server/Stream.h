@@ -18,7 +18,7 @@ class Stream
       public:
         Packet() = default;
         Packet(Packet &&other) noexcept;
-        Packet(AVPacket *packet, size_t i, int64_t timestamp, size_t session_generation);
+        Packet(AVPacket *packet, size_t i, int64_t timestamp, int64_t duration, size_t session_generation);
         ~Packet();
 
         operator bool();
@@ -26,7 +26,9 @@ class Stream
         std::pair<uint8_t *, int> get_data();
 
         size_t stream_index = -1, session_generation = 0;
-        int64_t timestamp = 0;
+        int64_t timestamp = 0, duration = 0;
+
+        bool eof = 0;
 
       private:
         AVPacket *packet = 0;
@@ -45,12 +47,12 @@ class Stream
     void load(const char *file_name);
     void load(const char *file_name, MediaType media_type);
 
-    int64_t get_end_time();
+    float get_duration_sec() const;
 
     void seek(float timestamp);
 
-    float sample_rate_to_npt(int64_t timestamp);
-    int64_t npt_to_sample_rate(float npt);
+    float sample_rate_to_npt(int64_t timestamp) const;
+    int64_t npt_to_sample_rate(float npt) const;
 
     std::string get_sdp();
 

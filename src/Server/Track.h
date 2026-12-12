@@ -14,7 +14,7 @@ class Track
     static constexpr float frame_buffer_size_seconds = 1.0f;
 
   public:
-    static void read_frames(std::vector<Track> &tracks, std::atomic<float> &play_time, size_t session_generation);
+    static bool read_frames(std::vector<Track> &tracks, std::atomic<float> &play_time, size_t session_generation);
 
     Track(sockaddr_in6 client_addr, const std::string &basename, const std::string &control_id,
           std::string_view transport_header_value);
@@ -24,9 +24,8 @@ class Track
 
     void send_frames(size_t session_generation);
 
-    float get_play_time();
-    float set_play_time(float npt);
-    float set_play_range_end(float npt);
+    void set_play_time(float npt);
+    void set_play_range_end(NPT npt);
 
     void set_play_range(std::pair<NPT, NPT> play_range);
 
@@ -46,7 +45,9 @@ class Track
 
     Stream stream;
 
-    std::atomic<float> play_time, play_range_end;
+    NPT duration;
+
+    std::atomic<NPT> play_time, play_range_end;
 
     std::pair<NPT, NPT> play_range;
 

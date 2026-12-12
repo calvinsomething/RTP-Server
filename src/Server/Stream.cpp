@@ -4,7 +4,25 @@
 #include "util/Defer.h"
 #include "util/misc.h"
 #include <libavutil/avutil.h>
+#include <libavutil/rational.h>
 #include <libavutil/samplefmt.h>
+
+/**
+ * Print detailed information about the input or output format, such as
+ * duration, bitrate, streams, container, programs, metadata, side data,
+ * codec and time base.
+ *
+ * @param ic        the context to analyze
+ * @param index     index of the stream to dump information about
+ * @param url       the URL to print, such as source or destination file
+ * @param is_output Select whether the specified context is an input(0) or output(1)
+ *
+
+void av_dump_format(AVFormatContext *ic,
+                    int index,
+                    const char *url,
+                    int is_output);
+*/
 
 extern "C"
 {
@@ -99,24 +117,29 @@ void Stream::seek(float timestamp)
         av_seek_frame(ctx, stream_index, av_rescale_q(timestamp, {1, int(sample_rate)}, stream->time_base), 0));
 }
 
-float Stream::sample_rate_to_npt(int64_t timestamp)
+float Stream::sample_rate_to_npt(int64_t timestamp) const
 {
     return float(timestamp) / sample_rate;
 }
 
-int64_t Stream::npt_to_sample_rate(float npt)
+int64_t Stream::npt_to_sample_rate(float npt) const
 {
     return npt * sample_rate;
 }
 
-Stream::Packet::Packet(AVPacket *packet, size_t i, int64_t timestamp, size_t session_generation)
-    : stream_index(i), session_generation(session_generation), timestamp(timestamp), packet(packet)
+float Stream::get_duration_sec() const
+{
+    return float(ctx->duration) / AV_TIME_BASE;
+}
+
+Stream::Packet::Packet(AVPacket *packet, size_t i, int64_t timestamp, int64_t duration, size_t session_generation)
+    : stream_index(i), session_generation(session_generation), timestamp(timestamp), duration(duration), packet(packet)
 {
 }
 
 Stream::Packet::Packet(Stream::Packet &&other) noexcept
     : stream_index(other.stream_index), session_generation(other.session_generation), timestamp(other.timestamp),
-      packet(std::exchange(other.packet, nullptr))
+      duration(other.duration), eof(other.eof), packet(std::exchange(other.packet, nullptr))
 {
 }
 
@@ -153,14 +176,16 @@ Stream::Packet Stream::read_frame(Stream **streams, size_t n, size_t session_gen
         }
     });
 
-    if (av_read_frame(streams[0]->ctx, packet) >= 0)
+    int ret = 0;
+    if ((ret = av_read_frame(streams[0]->ctx, packet)) >= 0)
     {
         for (size_t i = 0; i < n; ++i)
         {
             if (streams[i]->stream_index == packet->stream_index)
             {
-                Packet p(packet, i,
-                         av_rescale_q(packet->pts, streams[i]->stream->time_base, {1, int(streams[i]->sample_rate)}),
+                AVRational sample_rate_unit = {1, int(streams[i]->sample_rate)};
+                Packet p(packet, i, av_rescale_q(packet->pts, streams[i]->stream->time_base, sample_rate_unit),
+                         av_rescale_q(packet->duration, streams[i]->stream->time_base, sample_rate_unit),
                          session_generation);
                 packet = 0; // prevent packet from being freed
                 return p;
@@ -168,5 +193,8 @@ Stream::Packet Stream::read_frame(Stream **streams, size_t n, size_t session_gen
         }
     }
 
-    return {};
+    Packet p;
+    p.eof = ret == AVERROR_EOF;
+
+    return p;
 }

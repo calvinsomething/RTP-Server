@@ -291,7 +291,11 @@ void Session::tick()
 {
     if (is_playing.load())
     {
-        Track::read_frames(tracks, play_time, generation.load());
+        if (!Track::read_frames(tracks, play_time, generation.load()))
+        {
+            is_playing.store(0);
+            std::cout << "Playing done.\n";
+        }
 
         for (auto &t : tracks)
         {
