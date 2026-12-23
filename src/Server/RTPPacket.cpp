@@ -1,6 +1,7 @@
 #include "RTPPacket.h"
 
 #include <algorithm>
+#include <netinet/in.h>
 #include <string.h>
 #include <utility>
 
@@ -47,18 +48,35 @@
 RTPPacket::RTPPacket(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, uint32_t offset,
                      uint16_t sequence_number, bool is_video)
 {
-    uint32_t header[3] = {
-        version_bits | (is_video * payload_type_video_bits) | sequence_number,
-        uint32_t(timestamp),
-        uint32_t(ssrc),
-    };
+    constexpr uint32_t version_bits = 2u << 30;
+    constexpr uint32_t payload_type_video_bits = 32u << 16;
+    constexpr uint32_t marker_bit = 1u << 23;
 
-    int remaining = size - offset;
+    uint32_t header[3] = {
+        htonl(version_bits | (payload_type_video_bits * is_video) | sequence_number),
+        htonl(timestamp),
+        htonl(ssrc),
+    };
 
     this->data = new uint8_t[sizeof(header) + max_size];
 
-    // RTP Header
     write(header, sizeof(header));
+
+    if (is_video)
+    {
+        load_avcc(ssrc, timestamp, size, data, offset);
+    }
+    else
+    {
+        load_aac(ssrc, timestamp, size, data, offset);
+    }
+
+    write(data + offset, payload_size);
+}
+
+void RTPPacket::load_avcc(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, uint32_t offset)
+{
+    int remaining = size - offset;
 
     if (remaining > int(max_size) || offset) // sending Fragmentation Unit
     {
@@ -77,24 +95,68 @@ RTPPacket::RTPPacket(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, u
             SER = 1 << 6;
         }
 
-        constexpr int fu_a_type = 28; // Values equal to 28 and 29 in the type field of the FU indicator octet
-                                      // identify an FU-A and an FU-B, respectively. (FU-B is for interleaved packets)
+        constexpr uint8_t fu_a_type =
+            28; // Values equal to 28 and 29 in the type field of the FU indicator octet
+                // identify an FU-A and an FU-B, respectively. (FU-B is for interleaved packets)
 
         uint8_t nal_header = *data;
 
         // FU Indicator
-        write(uint8_t((nal_header & (15 << 4)) | fu_a_type));
+        write(uint8_t((nal_header & (0x0F << 4)) | fu_a_type));
 
         // FU Header
-        write(uint8_t(SER | (nal_header & 15)));
+        write(uint8_t(SER | (nal_header & 0x0F)));
     }
     else // sending Single NAL Unit Packet or Aggregation Packet
     {
         payload_size = size;
     }
+}
 
-    // NAL Payload
-    write(data + offset, payload_size);
+// MPEG-4 Elementary Streams:
+// If the AU-header is not configured empty, then the AU-
+// headers-length is a two octet field that specifies the length in bits
+// of the immediately following AU-headers, excluding the padding bits.
+//
+// When present, the AU Header Section consists of the AU-headers-length
+// field, followed by a number of AU-headers.
+// +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+- .. -+-+-+-+-+-+-+-+-+-+
+// |AU-headers-length|AU-header|AU-header|      |AU-header|padding|
+// |                 |   (1)   |   (2)   |      |   (n)   | bits  |
+// +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+- .. -+-+-+-+-+-+-+-+-+-+
+// AAC-hbr:
+// For each AAC frame contained in the payload, there MUST be an AU-header
+// in the AU Header Section to provide:
+//
+// a) the size of each AAC frame in the payload and
+//
+// b) index information for computing the sequence (and hence timing) of
+// each AAC frame.
+//
+// To code the maximum size of an AAC frame requires 13 bits.
+// Therefore, in this configuration 13 bits are allocated to the AU-
+// size, and 3 bits to the AU-Index(-delta) field.  Thus, each AU-header
+// has a size of 2 octets.  Each AU-Index field MUST be coded with the
+// value 0.
+void RTPPacket::load_aac(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, uint32_t offset)
+{
+    constexpr size_t max_frame_size = 8191; // bytes/octets
+
+    uint16_t au_headers_length = 16u, au_header = uint16_t(size) << 3;
+
+    write(htons(au_headers_length));
+    write(htons(au_header));
+
+    int remaining = size - offset;
+
+    if (remaining > int(max_size) || offset) // sending Fragmentation Unit
+    {
+        payload_size = std::min<uint32_t>(remaining, max_size - 4); // 4 bytes for AU headers length + AU header
+    }
+    else
+    {
+        payload_size = size;
+    }
 }
 
 void RTPPacket::write(void *bytes, size_t n)

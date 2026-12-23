@@ -5,9 +5,8 @@
 #include <set>
 #include <string>
 
-#include "../util/misc.h"
-#include "Exception.h"
-#include "UDP.h"
+#include "Server/Exception.h"
+#include "util/misc.h"
 
 // RFC:
 // Transports are comma separated, listed in order of preference.

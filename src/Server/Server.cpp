@@ -2,6 +2,7 @@
 
 #include <asm-generic/socket.h>
 #include <cerrno>
+#include <cstdio>
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/tcp.h>
@@ -114,6 +115,7 @@ void Server::serve()
 
             if (incoming.data.fd == interrupt_fd)
             {
+                std::osyncstream(std::cout) << "interrupt_fd\n";
                 return;
             }
             else if (incoming.data.fd == listener_socket)
@@ -139,14 +141,14 @@ void Server::serve()
                     }
                 }
 
+                connections.write([=](decltype(connections)::type &connections) {
+                    connections.insert_or_assign(connection, Connection(connection, connection_addr));
+                });
+
                 epoll_event event_config{};
                 event_config.events = EPOLLIN | EPOLLONESHOT;
                 event_config.data.fd = connection;
                 HANDLE_INT_RESULT(epoll_ctl(epoll_fd, EPOLL_CTL_ADD, connection, &event_config));
-
-                connections.write([=](decltype(connections)::type &connections) {
-                    connections.insert_or_assign(connection, Connection(connection, connection_addr));
-                });
             }
             else
             {
@@ -185,7 +187,10 @@ void Server::serve()
                 char b[4096] = {};
 
                 int n = recv(incoming.data.fd, b, sizeof(b), 0);
-                HANDLE_INT_RESULT(n); // TODO throw an exception instead of exiting
+                if (n < 0)
+                {
+                    throw Exception(strerror(errno));
+                }
 
                 if (!n)
                 {
@@ -207,13 +212,13 @@ void Server::serve()
 
                 if (request.ready())
                 {
+                    RTSPResponse response;
+
                     try
                     {
-                        RTSPResponse response = dispatch(request);
+                        response = dispatch(request);
 
                         std::osyncstream(std::cout) << "Resp:\n" << response.get_data();
-
-                        HANDLE_INT_RESULT(send(incoming.data.fd, response.get_data(), response.get_length(), 0));
 
                         c->second.clear_message();
                     }
@@ -221,14 +226,14 @@ void Server::serve()
                     {
                         std::osyncstream(std::cout) << e.what() << std::endl;
 
-                        RTSPResponse response;
                         response.set_status(RTSPResponse::StatusCode::InternalServerError);
                     }
                     catch (...)
                     {
-                        RTSPResponse response;
                         response.set_status(RTSPResponse::StatusCode::InternalServerError);
                     }
+
+                    HANDLE_INT_RESULT(send(incoming.data.fd, response.get_data(), response.get_length(), 0));
                 }
 
                 // re-arm FD
@@ -251,8 +256,11 @@ void Server::serve()
 
 void Server::interrupt()
 {
-    size_t interrupt = 1;
-    HANDLE_INT_RESULT(write(interrupt_fd, &interrupt, sizeof(interrupt)));
+    uint64_t interrupt = 1;
+    if (write(interrupt_fd, &interrupt, sizeof(interrupt)) == -1)
+    {
+        puts("Failed to broadcast interrupt event.");
+    }
 }
 
 // Private

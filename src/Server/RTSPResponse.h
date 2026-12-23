@@ -21,8 +21,6 @@ class RTSPResponse
 
     std::string body;
 
-    RTSPResponse() = default;
-
     const char *get_data() const;
     size_t get_length() const;
 

@@ -13,7 +13,7 @@ std::atomic<bool> Session::is_live(true);
 RNG<uint64_t> Session::rng;
 
 Locker<std::vector<Session::Group>> Session::groups;
-Locker<std::unordered_map<std::string, std::shared_ptr<Session>>> Session::sessions;
+RWLocker<std::unordered_map<std::string, std::shared_ptr<Session>>> Session::sessions;
 
 void Session::shutdown()
 {
@@ -24,7 +24,7 @@ std::shared_ptr<Session> Session::get(const std::string &id)
 {
     decltype(sessions)::type::iterator s;
 
-    sessions.use([&](decltype(sessions)::type &sessions) {
+    sessions.read([&](decltype(sessions)::type &sessions) {
         s = sessions.find(id);
         if (s == sessions.end() || !s->second->is_active)
         {
@@ -42,10 +42,20 @@ std::shared_ptr<Session> Session::get()
     groups.use([&](decltype(groups)::type &groups) {
         for (auto &g : groups)
         {
-            if (!dest || g.sessions.size() < dest->sessions.size())
+            if (!dest)
             {
                 dest = &g;
+                continue;
             }
+
+            dest->sessions.read([&](decltype(dest->sessions)::type &dest_sessions) {
+                g.sessions.read([&](decltype(g.sessions)::type &group_sessions) {
+                    if (group_sessions.size() < dest_sessions.size())
+                    {
+                        dest = &g;
+                    }
+                });
+            });
         }
     });
 
@@ -54,7 +64,7 @@ std::shared_ptr<Session> Session::get()
     std::string id;
     std::shared_ptr<Session> session;
 
-    sessions.use([&](decltype(sessions)::type &sessions) {
+    sessions.write([&](decltype(sessions)::type &sessions) {
         do
         {
             id = generate_id();
@@ -77,34 +87,40 @@ void Session::Group::watch_streams()
     while (is_live.load())
     {
         // TODO update to a steady rate
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
         try
         {
-            for (auto s = sessions.begin(); s != sessions.end(); ++s)
-            {
-                if ((*s)->is_active.load())
+            sessions.read([&](decltype(sessions)::type &sessions) {
+                for (auto s = sessions.begin(); s != sessions.end(); ++s)
                 {
-                    (*s)->tick();
+                    if ((*s)->is_active.load())
+                    {
+                        (*s)->tick();
+                    }
+                    else if (s->use_count() == 1) // use_count is not thread safe, however if we do not make shared_ptr
+                                                  // copies after Session::is_active becomes false, this should be okay
+                    {
+                        to_remove.push(s);
+                    }
                 }
-                else if (s->use_count() == 1) // use_count is not thread safe, however if we do not make shared_ptr
-                                              // copies after Session::is_active becomes false, this should be okay
-                {
-                    to_remove.push(s);
-                }
-            }
+            });
 
             while (!to_remove.empty())
             {
-                sessions.erase(to_remove.front());
-                to_remove.pop();
+                sessions.write([&](decltype(sessions)::type &sessions) {
+                    sessions.erase(to_remove.front());
+                    to_remove.pop();
+                });
             }
 
             newly_added.use([&](decltype(newly_added)::type &v) {
                 while (!v.empty())
                 {
-                    sessions.push_back(v.front());
-                    v.pop();
+                    sessions.write([&](decltype(sessions)::type &sessions) { // dangerous sequential exclusive lock use
+                        sessions.push_back(v.front());
+                        v.pop();
+                    });
                 }
             });
         }

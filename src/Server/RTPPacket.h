@@ -6,10 +6,6 @@
 
 class RTPPacket
 {
-    static constexpr uint32_t version_bits = 2 << 30;
-    static constexpr uint32_t payload_type_video_bits = 32 << 16;
-    static constexpr uint32_t marker_bit = 1 << 23;
-
     static constexpr size_t max_size = 1472; // typical default max RTP packet size: MTU ~= 1500
 
   public:
@@ -25,14 +21,20 @@ class RTPPacket
     uint32_t size = 0, payload_size = 0;
 
   private:
+    // Video
+    void load_avcc(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, uint32_t offset);
+
+    // Audio
+    void load_aac(int32_t ssrc, int32_t timestamp, int size, uint8_t *data, uint32_t offset);
+
     template <typename T, typename enable = void> void write(T t)
     {
     }
 
-    template <typename T, std::enable_if<sizeof(T) == sizeof(uint8_t)> enable> void write(T t)
+    template <typename T, std::enable_if<!std::is_pointer_v<T>> enable> void write(const T &t)
     {
-        this->data[size] = t;
-        ++size;
+        *reinterpret_cast<T *>(this->data + size) = t;
+        size += sizeof(T);
     }
 
     void swap(RTPPacket &other) noexcept;

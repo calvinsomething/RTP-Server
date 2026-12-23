@@ -1,5 +1,6 @@
 #include "UDP.h"
 
+#include <iostream>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -142,6 +143,13 @@ void Socket::connect(sockaddr_in6 client_addr)
     {
         throw Exception(Exception::Prefix{"Failed to connect UDP socket: "}, strerror(errno));
     }
+    std::cout << "Connected on client port " << ntohs(client_addr.sin6_port) << "\n";
+
+    for (char c : client_addr.sin6_addr.s6_addr)
+    {
+        std::cout << int(c);
+    }
+    std::cout << "\n";
 }
 
 void Socket::send(uint8_t *data, size_t size)

@@ -328,16 +328,21 @@ RTSPResponse handle_play(const RTSPRequest &request)
     std::string rtp_info;
     rtp_info.reserve(512);
 
+    std::string white_space = "";
+
     for (auto &info : play_result.rtp_info)
     {
+        rtp_info += white_space;
         rtp_info += util::join(
                         {
                             std::string(url).append(info.control_id),
                             "seq=" + util::int_to_string(info.sequence_number),
-                            "rtptime:" + util::int_to_string(info.timestamp),
+                            "rtptime=" + util::int_to_string(info.timestamp),
                         },
                         ";") +
                     ",\n";
+
+        white_space = " ";
     }
     rtp_info.resize(rtp_info.size() - 2);
 

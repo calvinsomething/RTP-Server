@@ -35,7 +35,7 @@ class Session
         void add_session(std::shared_ptr<Session> session);
         void watch_streams();
 
-        std::vector<std::shared_ptr<Session>> sessions;
+        RWLocker<std::vector<std::shared_ptr<Session>>> sessions;
 
       private:
         Locker<std::queue<std::shared_ptr<Session>>> newly_added;
@@ -82,7 +82,7 @@ class Session
 
   private:
     static std::atomic<bool> is_live;
-    static Locker<std::unordered_map<std::string, std::shared_ptr<Session>>> sessions;
+    static RWLocker<std::unordered_map<std::string, std::shared_ptr<Session>>> sessions;
     static std::string generate_id();
     static RNG<uint64_t> rng;
 
@@ -99,7 +99,6 @@ class Session
     // should match Connection::expires
     std::chrono::time_point<std::chrono::steady_clock> expires_at;
 
-    // play_range.second == 0 -> undefined end value
     std::pair<NPT, NPT> play_range = {};
     std::atomic<float> play_time = 0;
 

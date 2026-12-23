@@ -150,20 +150,29 @@ void Track::send_frames(size_t session_generation)
 
         if (frame.session_generation == session_generation)
         {
-            auto [data, bytes_to_send] = frame.get_data();
-            uint32_t offset = 0;
+            auto [data, bytes_to_send] = frame.get_next_media_unit();
 
-            while (offset < uint32_t(bytes_to_send))
+            if (bytes_to_send)
             {
-                RTPPacket packet(ssrc, initial_timestamp + frame.timestamp, bytes_to_send, data, offset,
-                                 sequence_number++, is_video);
+                uint32_t offset = 0;
 
-                transport.send(packet.data, packet.size);
+                while (offset < uint32_t(bytes_to_send))
+                {
+                    RTPPacket packet(ssrc, initial_timestamp + frame.timestamp, bytes_to_send, data, offset,
+                                     sequence_number++, is_video);
 
-                offset += packet.payload_size;
+                    if (!packet.size)
+                    {
+                        throw Exception("RTPPacket::size == 0");
+                    }
+
+                    transport.send(packet.data, packet.size);
+
+                    offset += packet.payload_size;
+                }
+
+                play_time = stream.sample_rate_to_npt(frame.timestamp);
             }
-
-            play_time = stream.sample_rate_to_npt(frame.timestamp);
         }
 
         packet_queue.pop();

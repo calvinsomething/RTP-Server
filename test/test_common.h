@@ -88,7 +88,7 @@ inline const char *play_test_response_parts[] = {
     "Date: ",
     "Range: npt=0-\r\n",
     "RTP-Info: url=rtsp://example.com/sample/streamid=0;seq=",
-    ";rtptime:",
+    ";rtptime=",
     "url=rtsp://example.com/sample/streamid=0;seq=",
 };
 
